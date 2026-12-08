@@ -13,16 +13,16 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="วัยรุ่นสร้างตัว" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
-  <link rel="alternate icon" type="image/jpeg" href="./assets/app-icon.jpg" />
-  <link rel="apple-touch-icon" href="./assets/app-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./assets/icon-512.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./assets/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
     href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./src/styles.css?v=26" />
+  <link rel="stylesheet" href="./src/styles.css?v=27" />
 </head>
 <body>
   <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
@@ -88,6 +88,8 @@
     <main class="map-stage" aria-label="แผนที่เมือง">
       <div class="map-viewport">
         <div id="town-board" class="town-board" data-time-period="morning">
+          <!-- เลเยอร์แผนที่ที่ลาก/ซูมได้ (รูปแผนที่ หมุดสถานที่ ป้ายเปิด-ปิด และตัวละคร ขยับไปพร้อมกัน) -->
+          <div id="map-transform-layer" class="map-transform-layer">
           <img
             id="town-map-img"
             class="town-map-img"
@@ -132,6 +134,20 @@
               <div id="map-active-sprite" class="char-sprite-host"></div>
             </div>
           </div>
+          </div>
+
+          <!-- ปุ่มรีเซ็ตมุมมอง / หาตัวละคร (มุมล่างซ้ายของแผนที่) -->
+          <button id="btn-map-recenter" class="map-cam-ctrl map-recenter-btn" type="button" title="รีเซ็ตมุมมอง / หาตัวละคร" aria-label="รีเซ็ตมุมมอง / หาตัวละคร">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="12" cy="12" r="6.5" fill="#ffd24c" stroke="#1b1b22" stroke-width="2.2" />
+              <circle cx="12" cy="12" r="2.2" fill="#1b1b22" />
+              <line x1="12" y1="1.5" x2="12" y2="5" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
+              <line x1="12" y1="19" x2="12" y2="22.5" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
+              <line x1="1.5" y1="12" x2="5" y2="12" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
+              <line x1="19" y1="12" x2="22.5" y2="12" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+            <span>หาตัวละคร</span>
+          </button>
 
           <!-- แถบแจ้งสถานะเมื่อกำลังรอคิวเพื่อน -->
           <div id="map-waiting-banner" class="map-waiting-banner hidden" aria-live="polite">
@@ -770,7 +786,7 @@
       </div>
 
       <div class="lobby-version-bar">
-        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.7</span>
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.9</span>
       </div>
     </div>
   </div>
@@ -1028,7 +1044,8 @@
   <script src="./src/state.js?v=26"></script>
   <script src="./src/ai.js?v=25"></script>
   <script src="./src/multiplayer.js?v=25"></script>
-  <script src="./src/ui.js?v=26"></script>
-  <script src="./src/main.js?v=26"></script>
+  <script src="./src/ui.js?v=27"></script>
+  <script src="./src/mapcamera.js?v=1"></script>
+  <script src="./src/main.js?v=28"></script>
 </body>
 </html>

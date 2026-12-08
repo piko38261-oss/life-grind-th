@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v1.7';
+  var APP_VERSION = 'v1.9';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -2111,7 +2111,7 @@
       }
 
       swContainer
-        .register('./sw.js', { updateViaCache: 'none' })
+        .register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then(function (reg) {
           if (reg && typeof reg.update === 'function') {
             reg.update().catch(function () {

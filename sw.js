@@ -1,4 +1,4 @@
-const CACHE_NAME = 'life-grind-th-v1.7';
+const CACHE_NAME = 'life-grind-th-v1.9';
 
 (function () {
   'use strict';
@@ -7,7 +7,7 @@ const CACHE_NAME = 'life-grind-th-v1.7';
     './',
     './index.html',
     './manifest.json',
-    './src/styles.css?v=26',
+    './src/styles.css?v=27',
     './src/data/locations.js?v=19',
     './src/data/education.js?v=15',
     './src/data/items.js?v=23',
@@ -21,10 +21,13 @@ const CACHE_NAME = 'life-grind-th-v1.7';
     './src/state.js?v=26',
     './src/ai.js?v=25',
     './src/multiplayer.js?v=25',
-    './src/ui.js?v=26',
-    './src/main.js?v=26',
+    './src/ui.js?v=27',
+    './src/mapcamera.js?v=1',
+    './src/main.js?v=28',
     './assets/app-icon.png',
     './assets/app-icon.jpg',
+    './assets/avatar-player.jpg',
+    './assets/avatar-pond.jpg',
     './assets/icon-192.png',
     './assets/icon-512.png',
     './assets/town-map.jpg',
@@ -86,9 +89,12 @@ const CACHE_NAME = 'life-grind-th-v1.7';
         .then(function (res) {
           if (res && res.ok) {
             var copy = res.clone();
-            caches.open(CACHE_NAME).then(function (cache) {
-              cache.put(req, copy);
-            });
+            caches
+              .open(CACHE_NAME)
+              .then(function (cache) {
+                return cache.put(req, copy);
+              })
+              .catch(function () {});
           }
           return res;
         })
@@ -99,9 +105,11 @@ const CACHE_NAME = 'life-grind-th-v1.7';
               req.mode === 'navigate' ||
               (req.headers && (req.headers.get('accept') || '').indexOf('text/html') !== -1)
             ) {
-              return caches.match('./index.html');
+              return caches.match('./index.html').then(function (fallback) {
+                return fallback || caches.match('./');
+              });
             }
-            return undefined;
+            return new Response('', { status: 503, statusText: 'Offline' });
           });
         })
     );

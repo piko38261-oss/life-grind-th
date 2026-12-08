@@ -6,6 +6,7 @@
   var toastTimer = null;
   var activePos = { x: 19, y: 47 };
   var isAnimatingMove = false;
+  var lastCameraKey = '';
   var animState = { active: false, rafId: null, landingTimer: null, x: 19, y: 47 };
   var TOWN_MAP_RATIO = 2752 / 1536;
   var TOWN_MAP_OBJ_X = 0.5;
@@ -14,6 +15,10 @@
   function projectMapCoord(xPct, yPct, clampMode, boardDims) {
     var board = !boardDims && typeof document !== 'undefined' ? document.getElementById('town-board') : null;
     var w = boardDims ? Number(boardDims.w) || 0 : board ? board.clientWidth : 0;
+    // Pan/Zoom layer matches the full map image ratio, so % coordinates map 1:1 onto it
+    if (!boardDims && typeof document !== 'undefined' && document.getElementById('map-transform-layer')) {
+      return { x: xPct, y: yPct };
+    }
     var h = boardDims ? Number(boardDims.h) || 0 : board ? board.clientHeight : 0;
     if (w <= 0 || h <= 0) {
       return { x: xPct, y: yPct };
@@ -905,6 +910,16 @@
       if (groundRing) {
         groundRing.style.left = aProj.x.toFixed(2) + '%';
         groundRing.style.top = aProj.y.toFixed(2) + '%';
+      }
+
+      // Auto-Center Camera: smoothly focus on the active player at turn start or after moving
+      if (LifeGrind.MapCamera) {
+        var camKey = activePlayer.id + '|' + activePlayer.location;
+        if (camKey !== lastCameraKey) {
+          var firstFocus = !lastCameraKey;
+          lastCameraKey = camKey;
+          LifeGrind.MapCamera.focus(ax, ay, !firstFocus);
+        }
       }
     }
   }
