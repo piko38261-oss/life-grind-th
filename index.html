@@ -22,7 +22,7 @@
     href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./src/styles.css?v=20" />
+  <link rel="stylesheet" href="./src/styles.css?v=24" />
 </head>
 <body>
   <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
@@ -63,6 +63,11 @@
       </div>
 
       <div class="topbar-right">
+        <div id="topbar-clock-pill" class="topbar-clock-pill period-morning" title="วันและเวลาปัจจุบันของเจ้าของเทิร์น">
+          <span id="topbar-clock-icon" class="ci" data-comic-icon="sun" data-icon-size="14"></span>
+          <span id="topbar-clock-text">วันที่ 1 (วันจันทร์) • 08:00 น.</span>
+        </div>
+        <div id="topbar-status-badges" class="topbar-status-badges" aria-label="สถานะผิดปกติ"></div>
         <span id="topbar-room-badge" class="topbar-room-badge">LOCAL</span>
         <div id="topbar-turn-queue" class="topbar-turn-queue" aria-label="ลำดับคิวผู้เล่น"></div>
         <button id="btn-savings" class="btn-cap btn-cap-savings" type="button" title="ส่องเงินเก็บเพื่อนในห้อง">
@@ -372,7 +377,7 @@
 
         <div class="watch-meta">
           <div class="watch-top-badges">
-            <span id="hud-digital-time" class="digital-clock-badge">07:00 น. • วันจันทร์</span>
+            <span id="hud-digital-time" class="digital-clock-badge">08:00 น. • วันจันทร์</span>
             <span id="hud-time-period" class="time-period-badge"></span>
           </div>
           <div class="watch-sub-badges">
@@ -764,7 +769,7 @@
       </div>
 
       <div class="lobby-version-bar">
-        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.1</span>
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.5</span>
       </div>
     </div>
   </div>
@@ -913,21 +918,71 @@
   <!-- Splash Notification กลางจอ 3 วินาทีเมื่อมีการใช้การ์ดป่วน/บัฟ/สะท้อน/กันได้ -->
   <div id="card-splash-overlay" class="card-splash-overlay hidden" aria-live="assertive"></div>
 
+  <!-- Modal รายละเอียดสถานะผิดปกติ (Status Effect Info & Cure) -->
+  <div id="modal-status-info" class="modal-backdrop hidden">
+    <div class="comic-modal modal-status-window">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="warn" data-icon-size="22"></span> สถานะผิดปกติติดตัว</h2>
+        <button class="btn-comic-close" data-close-modal="modal-status-info" type="button">X</button>
+      </div>
+      <div id="status-info-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Comic City Event Modal (ประกาศรางวัล/อีเวนต์ประจำรอบ 5 วินาที พร้อมซิงก์ทุกเครื่อง) -->
+  <div id="round-event-overlay" class="round-event-overlay hidden" role="dialog" aria-modal="false" aria-live="assertive"></div>
+
+  <!-- Turn-4 Life Twist Card Modal (การ์ดสุ่มชะตาชีวิต คว่ำรอเปิดทุก ๆ 3 รอบ) -->
+  <div id="modal-life-twist" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="life-twist-heading">
+    <div class="comic-modal modal-life-twist-window">
+      <div class="comic-modal-head">
+        <h2>
+          <span class="ci" data-comic-icon="card" data-icon-size="22"></span>
+          <span id="life-twist-heading">การ์ดสุ่มชะตาชีวิต (รอบที่ 4)</span>
+        </h2>
+      </div>
+      <div class="modal-body life-twist-body">
+        <p id="life-twist-subhint" class="life-twist-subhint">
+          ครบ 3 รอบแล้ว! กดเปิดการ์ดลุ้นชะตาชีวิตก่อนเริ่มเทิร์นนี้
+        </p>
+        <div class="life-twist-stage">
+          <div id="life-twist-card" class="life-twist-card">
+            <div class="life-twist-face life-twist-face-back">
+              <img class="life-twist-back-img" src="./assets/card-back.jpg" alt="การ์ดสุ่มชะตาชีวิต" />
+              <div class="life-twist-back-badge">แตะเปิดชะตา!</div>
+            </div>
+            <div id="life-twist-front-body" class="life-twist-face life-twist-face-front"></div>
+          </div>
+        </div>
+        <div class="life-twist-actions">
+          <button id="btn-flip-life-twist" class="btn-comic btn-comic-gold" type="button">
+            <span class="ci" data-comic-icon="sparkle" data-icon-size="18"></span>
+            <span>กดเปิดการ์ดลุ้นดวง!</span>
+          </button>
+          <button id="btn-accept-life-twist" class="btn-comic btn-comic-cyan hidden" type="button">
+            <span class="ci" data-comic-icon="play" data-icon-size="18"></span>
+            <span>รับชะตากรรม / เริ่มเทิร์น!</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts (เรียงลำดับตาม dependency) -->
   <script src="./src/data/locations.js?v=19"></script>
   <script src="./src/data/education.js?v=15"></script>
-  <script src="./src/data/items.js?v=15"></script>
+  <script src="./src/data/items.js?v=23"></script>
   <script src="./src/data/jobs.js?v=15"></script>
   <script src="./src/data/events.js?v=15"></script>
   <script src="./src/data/quests.js?v=15"></script>
-  <script src="./src/icons.js?v=19"></script>
+  <script src="./src/icons.js?v=24"></script>
   <script src="./src/avatar.js?v=15"></script>
   <script src="./src/sound.js?v=17"></script>
   <script src="./src/cards.js?v=18"></script>
-  <script src="./src/state.js?v=19"></script>
-  <script src="./src/ai.js?v=15"></script>
-  <script src="./src/multiplayer.js?v=19"></script>
-  <script src="./src/ui.js?v=19"></script>
-  <script src="./src/main.js?v=20"></script>
+  <script src="./src/state.js?v=24"></script>
+  <script src="./src/ai.js?v=23"></script>
+  <script src="./src/multiplayer.js?v=24"></script>
+  <script src="./src/ui.js?v=24"></script>
+  <script src="./src/main.js?v=24"></script>
 </body>
 </html>

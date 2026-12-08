@@ -207,6 +207,43 @@
     };
   }
 
+  function getSyncedTurnClock(gameState) {
+    var active = LifeGrind.State.getActivePlayer(gameState);
+    var sc = gameState && gameState.syncedClock;
+    var mins =
+      active && active.currentMinutes != null
+        ? active.currentMinutes
+        : sc && typeof sc.rawMinutes === 'number'
+        ? sc.rawMinutes
+        : sc && typeof sc.timeMinutes === 'number'
+        ? sc.timeMinutes
+        : (gameState && gameState.currentMinutes != null ? gameState.currentMinutes : 480);
+    var dow =
+      active && active.dayOfWeek != null
+        ? active.dayOfWeek
+        : sc && typeof sc.dayOfWeek === 'number'
+        ? sc.dayOfWeek
+        : (gameState && gameState.dayOfWeek) || 1;
+    var wk =
+      active && active.week != null
+        ? active.week
+        : sc && typeof sc.week === 'number'
+        ? sc.week
+        : (gameState && gameState.week) || 1;
+    if (sc && typeof sc.timeMinutes === 'number' && (!active || !sc.activePlayerId || sc.activePlayerId === active.id)) {
+      mins = typeof sc.rawMinutes === 'number' ? sc.rawMinutes : sc.timeMinutes;
+      if (typeof sc.dayOfWeek === 'number') dow = sc.dayOfWeek;
+      if (typeof sc.week === 'number') wk = sc.week;
+    }
+    var absDay = (wk - 1) * 7 + dow;
+    return {
+      timeMinutes: mins,
+      dayOfWeek: dow,
+      week: wk,
+      dayNum: (gameState && gameState.totalDays) || (sc && sc.totalDays) || absDay
+    };
+  }
+
   function renderHUD(gameState, viewerCtx) {
     var State = LifeGrind.State;
     var ctx = viewerCtx || {};
@@ -215,20 +252,28 @@
     var viewPlayer = (ctx.viewerPlayerId && State.getPlayerById(gameState, ctx.viewerPlayerId)) || activePlayer;
     var isMyTurn = ctx.isMyTurn !== undefined ? Boolean(ctx.isMyTurn) : true;
     var awaitingHandoff = Boolean(ctx.awaitingHandoff);
+    var turnTransitioning = Boolean(ctx.turnTransitioning);
+    var pendingTwist = Boolean(ctx.pendingLifeTwist);
+    var locked = !isMyTurn || awaitingHandoff || turnTransitioning || pendingTwist;
     var viewGoals = State.getGoals(viewPlayer, gameState);
+    var turnClock = getSyncedTurnClock(gameState);
+    var period = State.getTimePeriod(turnClock.timeMinutes);
 
     // Topbar Turn Status, Room Badge, Simple Queue (No Stats) & Current Building Button
     var turnBanner = document.getElementById('topbar-turn-banner');
     var turnTextEl = document.getElementById('topbar-turn-text');
     if (turnBanner) {
-      turnBanner.classList.toggle('is-my-turn', isMyTurn && !awaitingHandoff);
-      turnBanner.classList.toggle('is-waiting-turn', !isMyTurn || awaitingHandoff);
+      turnBanner.classList.toggle('is-my-turn', !locked);
+      turnBanner.classList.toggle('is-waiting-turn', locked);
     }
     if (turnTextEl) {
-      turnTextEl.textContent =
-        isMyTurn && !awaitingHandoff
-          ? 'เทิร์นของคุณ (' + activePlayer.name + ') — คลิกอาคารเพื่อเดิน & ทำกิจกรรม!'
-          : 'กำลังเป็นเทิร์นของ ' + activePlayer.name + '... (กรุณารอคิว)';
+      turnTextEl.textContent = turnTransitioning
+        ? 'กำลังจบเทิร์นและส่งคิวให้ผู้เล่นคนถัดไป...'
+        : pendingTwist
+        ? 'ถึงรอบการ์ดสุ่มชะตาชีวิต! กดเปิดการ์ดก่อนเริ่มเทิร์นนี้'
+        : !locked
+        ? 'เทิร์นของคุณ (' + activePlayer.name + ') — คลิกอาคารเพื่อเดิน & ทำกิจกรรม!'
+        : 'กำลังเป็นเทิร์นของ ' + activePlayer.name + '... (กรุณารอคิว)';
     }
 
     var roomBadgeEl = document.getElementById('topbar-room-badge');
@@ -264,11 +309,56 @@
         .join('');
     }
 
+    var topClockPill = document.getElementById('topbar-clock-pill');
+    var topClockIcon = document.getElementById('topbar-clock-icon');
+    var topClockText = document.getElementById('topbar-clock-text');
+    if (topClockPill) {
+      topClockPill.className = 'topbar-clock-pill period-' + period.id;
+    }
+    if (topClockIcon) {
+      topClockIcon.innerHTML = icon(period.icon, 14);
+    }
+    if (topClockText) {
+      topClockText.textContent =
+        'วันที่ ' +
+        turnClock.dayNum +
+        ' (' +
+        State.getDayName(turnClock.dayOfWeek) +
+        ') • ' +
+        State.formatTime(turnClock.timeMinutes);
+    }
+
+    var statusBadgesEl = document.getElementById('topbar-status-badges');
+    if (statusBadgesEl) {
+      var stList = Array.isArray(viewPlayer.statuses) ? viewPlayer.statuses : [];
+      var stMap = State.STATUS_EFFECTS_MAP || {};
+      statusBadgesEl.innerHTML = stList
+        .map(function (sid) {
+          var st = stMap[sid];
+          if (!st) return '';
+          return (
+            '<button type="button" class="status-badge-btn tone-' +
+            escapeHtml(st.tone || 'danger') +
+            '" data-status-info-id="' +
+            escapeHtml(st.id) +
+            '" title="' +
+            escapeHtml(st.name + ': ' + st.effectText) +
+            '">' +
+            '<span class="ci">' +
+            icon(st.icon || 'warn', 13) +
+            '</span><span>' +
+            escapeHtml(st.shortName || st.name) +
+            '</span></button>'
+          );
+        })
+        .join('');
+    }
+
     var curLoc = LifeGrind.DATA.LOCATIONS_MAP[activePlayer.location];
     var curLocStat = State.getLocationStatus(
       activePlayer.location,
-      activePlayer.currentMinutes,
-      activePlayer.dayOfWeek
+      turnClock.timeMinutes,
+      turnClock.dayOfWeek
     );
     var topLocEl = document.getElementById('topbar-current-loc');
     var topOpenBtn = document.getElementById('btn-open-current-loc');
@@ -276,12 +366,20 @@
       topLocEl.textContent = curLocStat.open ? curLoc.name : curLoc.name + ' (ปิดทำการ)';
     }
     if (topOpenBtn) {
-      topOpenBtn.disabled = !isMyTurn || awaitingHandoff || !curLocStat.open;
+      topOpenBtn.disabled = locked || !curLocStat.open;
     }
 
     var savingsBtn = document.getElementById('btn-savings');
     if (savingsBtn) {
+      var savingsBlocked = Boolean(
+        (viewPlayer.cardEffects && viewPlayer.cardEffects.blockSavingsSpyThisTurn) ||
+          State.hasStatus(viewPlayer, 'no_internet')
+      );
       savingsBtn.disabled = !gameState || !gameState.started;
+      savingsBtn.classList.toggle('is-blocked', savingsBlocked);
+      savingsBtn.title = savingsBlocked
+        ? 'มือถือพัง/เน็ตหมด! กดส่องเงินเก็บเพื่อนไม่ได้ในเทิร์นนี้'
+        : 'ส่องยอดเงินเก็บของเพื่อนทุกคนในห้อง';
     }
 
     // Character Card (Bottom Left) — Strictly Personal View Only
@@ -394,13 +492,12 @@
     stockEl.className =
       'stock-tag' + (viewPlayer.foodStock === 0 && viewPlayer.food < 80 ? ' warn' : '');
 
-    // Analog 24h Dual-Hand Wristwatch & Digital Clock (Bottom Center — Viewer Personal Clock)
-    var curMin = viewPlayer.currentMinutes != null ? viewPlayer.currentMinutes : gameState.currentMinutes;
-    var curDay = viewPlayer.dayOfWeek != null ? viewPlayer.dayOfWeek : gameState.dayOfWeek;
-    var curWeek = viewPlayer.week != null ? viewPlayer.week : gameState.week;
+    // Analog 24h Dual-Hand Wristwatch & Digital Clock (Synced Active Turn Clock & Atmosphere)
+    var curMin = turnClock.timeMinutes;
+    var curDay = turnClock.dayOfWeek;
+    var curWeek = turnClock.week;
     var hours24 = Math.floor((((curMin % 1440) + 1440) % 1440) / 60);
     var mins60 = ((curMin % 60) + 60) % 60;
-    var period = State.getTimePeriod(curMin);
 
     var townBoard = document.getElementById('town-board');
     if (townBoard) {
@@ -475,7 +572,7 @@
 
     var endDayBtn = document.getElementById('btn-end-day');
     if (endDayBtn) {
-      endDayBtn.disabled = !isMyTurn || awaitingHandoff;
+      endDayBtn.disabled = locked;
     }
 
     var bpBtn = document.getElementById('btn-backpack');
@@ -483,7 +580,7 @@
     var bpCount = State.getBackpackCount(viewPlayer);
     if (bpBadge) bpBadge.textContent = String(bpCount);
     if (bpBtn) {
-      bpBtn.disabled = !isMyTurn || awaitingHandoff;
+      bpBtn.disabled = locked;
       bpBtn.classList.toggle('has-items', bpCount > 0);
       bpBtn.classList.toggle('has-buff', Boolean(viewPlayer.doublePayActive));
     }
@@ -500,7 +597,7 @@
           fx.doubleNextWorkOrStudy ||
           (gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0)
       );
-      cardsBtn.disabled = awaitingHandoff;
+      cardsBtn.disabled = awaitingHandoff || turnTransitioning;
       cardsBtn.classList.toggle('has-items', handCount > 0);
       cardsBtn.classList.toggle('has-buff', hasCardBuff);
     }
@@ -509,7 +606,7 @@
     var transportEl = document.getElementById('hud-transport');
     if (travel.bypassedRushHour) {
       transportEl.className = 'transport-badge';
-      transportEl.innerHTML = '<span class="ci">' + icon('motorcycle', 13) + '</span> 20 น. (บิด!)';
+      transportEl.innerHTML = '<span class="ci">' + icon('motorcycle', 13) + '</span> 30 น. (บิด!)';
     } else {
       transportEl.className = 'transport-badge';
       transportEl.innerHTML =
@@ -603,27 +700,36 @@
 
     var isMyTurn = ctx.isMyTurn !== undefined ? Boolean(ctx.isMyTurn) : true;
     var awaitingHandoff = Boolean(ctx.awaitingHandoff);
-    var travel = State.getTravelInfo(activePlayer, activePlayer.currentMinutes);
+    var turnTransitioning = Boolean(ctx.turnTransitioning);
+    var pendingTwist = Boolean(ctx.pendingLifeTwist);
+    var mapLocked = !isMyTurn || awaitingHandoff || turnTransitioning || pendingTwist;
+    var turnClock = getSyncedTurnClock(gameState);
+    var travel = State.getTravelInfo(activePlayer, turnClock.timeMinutes);
     var nodesWrap = document.getElementById('map-nodes');
     var townBoard = document.getElementById('town-board');
 
     if (townBoard) {
-      townBoard.classList.toggle('is-waiting-turn', !isMyTurn || awaitingHandoff);
+      townBoard.classList.toggle('is-waiting-turn', mapLocked);
+      townBoard.setAttribute('data-time-period', State.getTimePeriod(turnClock.timeMinutes).id);
     }
 
     var waitBanner = document.getElementById('map-waiting-banner');
     var waitText = document.getElementById('map-waiting-text');
     if (waitBanner) {
-      waitBanner.classList.toggle('hidden', isMyTurn && !awaitingHandoff);
+      waitBanner.classList.toggle('hidden', !mapLocked);
     }
     if (waitText) {
-      waitText.textContent = 'กำลังเป็นเทิร์นของ ' + activePlayer.name + '... กรุณารอคิว';
+      waitText.textContent = turnTransitioning
+        ? 'กำลังจบเทิร์นและส่งคิวให้ผู้เล่นคนถัดไป...'
+        : pendingTwist
+        ? 'ต้องเปิดการ์ดสุ่มชะตาชีวิตก่อนเริ่มเทิร์น!'
+        : 'กำลังเป็นเทิร์นของ ' + activePlayer.name + '... กรุณารอคิว';
     }
 
     var html = '';
     LifeGrind.DATA.LOCATIONS.forEach(function (loc) {
       var isHere = activePlayer.location === loc.id;
-      var locStat = State.getLocationStatus(loc.id, activePlayer.currentMinutes, activePlayer.dayOfWeek);
+      var locStat = State.getLocationStatus(loc.id, turnClock.timeMinutes, turnClock.dayOfWeek);
       var costBadge = isHere ? 'อยู่ที่นี่' : travel.label;
       var alignCls = 'align-' + (loc.labelAlign || 'center');
       var offsetCls = loc.labelOffsetTop ? ' offset-top' : '';
@@ -1048,7 +1154,7 @@
           actionType: 'dorm_sleep',
           payload: null,
           ctaIcon: 'moon',
-          ctaLabel: 'เข้านอน / จบเทิร์น (ตื่น 07:00 น.)',
+          ctaLabel: 'เข้านอน / จบเทิร์น (ตื่น 08:00 น.)',
           disabled: false
         },
         {
@@ -1114,7 +1220,7 @@
           effects: [
             { icon: 'cash', text: 'ตัดหนี้ค่าเช่า (เท่าที่มีหรือครบยอด)', tone: 'info' },
             { icon: 'happy', text: 'ปลดหนี้ครบได้ความสุข +6%', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา 10 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: p.cash > 0, text: 'มีเงินสดในตัว (' + formatMoney(p.cash) + ')' }
@@ -1132,7 +1238,7 @@
           key: 'use_inhaler',
           icon: 'inhaler',
           name: 'สูดยาดมสมุนไพร',
-          shortDesc: 'ของดีสายมู! สูดปุ๊บตาสว่าง พลังงาน +25%, สุขภาพ +12%, ความสุข +10% (5 นาที)',
+          shortDesc: 'ของดีสายมู! สูดปุ๊บตาสว่าง พลังงาน +25%, สุขภาพ +12%, ความสุข +10% (30 นาที)',
           badgeText: 'เหลือ ' + p.herbalInhalers + ' ชิ้น',
           badgeIcon: 'inhaler',
           badgeType: 'gain',
@@ -1140,7 +1246,7 @@
             { icon: 'energy', text: 'พลังงาน ++ (+25%)', tone: 'good' },
             { icon: 'heart', text: 'สุขภาพ + (+12%)', tone: 'good' },
             { icon: 'happy', text: 'ความสุข + (+10%)', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา 5 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: p.herbalInhalers > 0, text: 'มียาดมสมุนไพร ' + p.herbalInhalers + ' ชิ้น' }
@@ -1186,8 +1292,9 @@
 
     if (locId === 'market') {
       var marketSale = Boolean(gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0);
+      var foodFestSale = Boolean((gameState.foodFestivalDiscount || 0) > 0);
       var marketItems = DATA.FOOD_ACTIONS.map(function (act) {
-        var effPrice = State.getEffectivePrice(act.price, gameState);
+        var effPrice = State.getEffectivePrice(act.price, gameState, { isFood: true });
         var isNightOnly = act.marketSlot === 'night_only';
         var slotOpen = locStat.open && (!isNightOnly || locStat.nightMarketOpen);
         var effs = [];
@@ -1197,7 +1304,9 @@
         }
         if (act.stockGain > 0) effs.push({ icon: 'supply_box', text: 'เสบียง ' + (act.stockGain > 1 ? '+++' : '+') + ' (+' + act.stockGain + ' ชุด)', tone: 'good' });
         if (act.happyGain > 0) effs.push({ icon: 'happy', text: 'ความสุข + (+' + act.happyGain + '%)', tone: 'good' });
-        if (marketSale && effPrice < act.price) {
+        if (foodFestSale && effPrice <= Math.round(act.price * 0.55)) {
+          effs.push({ icon: 'sale_tag', text: 'เทศกาลอาหารลด 50%! (ปกติ ฿' + act.price + ')', tone: 'good' });
+        } else if (marketSale && effPrice < act.price) {
           effs.push({ icon: 'sale_tag', text: 'โปรลดล้างสต็อก -30% (ปกติ ฿' + act.price + ')', tone: 'good' });
         }
         effs.push({ icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(act.durationMinutes), tone: 'time' });
@@ -1210,13 +1319,20 @@
           { ok: p.cash >= effPrice, text: 'เงินสดพอ (฿' + effPrice + ')' }
         ];
 
+        var discLabel =
+          foodFestSale && effPrice <= Math.round(act.price * 0.55)
+            ? ' (-50%)'
+            : marketSale && effPrice < act.price
+            ? ' (-30%)'
+            : '';
+
         return {
           key: act.id,
           icon: act.icon,
           name: act.name,
           shortDesc: act.description,
-          badgeText: !slotOpen ? 'ปิดทำการ' : '-฿' + effPrice + (marketSale && effPrice < act.price ? ' (-30%)' : ''),
-          badgeIcon: !slotOpen ? 'lock' : marketSale ? 'sale_tag' : 'cash',
+          badgeText: !slotOpen ? 'ปิดทำการ' : '-฿' + effPrice + discLabel,
+          badgeIcon: !slotOpen ? 'lock' : marketSale || foodFestSale ? 'sale_tag' : 'cash',
           badgeType: !slotOpen ? 'time' : 'money',
           effects: effs,
           requirements: reqs,
@@ -1276,7 +1392,7 @@
         effects: [
           { icon: 'card', text: 'สุ่มการ์ดจากสำรับ 14 ใบ (+1 ใบเข้ามือ)', tone: 'good' },
           { icon: 'spy_glass', text: 'อาจได้การ์ดป่วนเพื่อนหรือการ์ดสะท้อนกลับ!', tone: 'info' },
-          { icon: 'clock', text: 'จั่วทันที (10 น.)', tone: 'time' }
+          { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
         ],
         requirements: [
           { ok: locStat.open, text: 'เปิดให้บริการ' },
@@ -1290,35 +1406,100 @@
         disabled: !locStat.open || handFull || p.cash < packPrice
       });
 
+      var clothesMktPrice = State.getEffectivePrice(200, gameState);
+      marketItems.push({
+        key: 'mkt_clothes',
+        icon: 'suit',
+        name: 'เสื้อผ้าชุดใหม่ (฿' + clothesMktPrice + ')',
+        shortDesc: 'เปลี่ยนชุดใหม่สะอาดเรียบร้อย! แก้สถานะ "เสื้อผ้าขาด" ทันที + เพิ่มความสุข +5%',
+        badgeText: !locStat.open ? 'ปิดทำการ' : '-฿' + clothesMktPrice,
+        badgeIcon: !locStat.open ? 'lock' : 'suit',
+        badgeType: !locStat.open ? 'time' : 'money',
+        effects: [
+          { icon: 'sparkle', text: 'รักษาสถานะ "เสื้อผ้าขาด" ทันที', tone: 'good' },
+          { icon: 'happy', text: 'ความสุข + (+5%)', tone: 'good' },
+          { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
+        ],
+        requirements: [
+          { ok: locStat.open, text: 'เปิดให้บริการ' },
+          { ok: p.cash >= clothesMktPrice, text: 'เงินสดพอ (฿' + clothesMktPrice + ')' }
+        ],
+        actionType: 'buy_clothes',
+        payload: null,
+        ctaIcon: locStat.open ? 'suit' : 'lock',
+        ctaLabel: locStat.open ? 'ซื้อชุดใหม่ (-฿' + clothesMktPrice + ')' : 'ปิดทำการ',
+        disabled: !locStat.open || p.cash < clothesMktPrice
+      });
+
+      var sandalsMktPrice = State.getEffectivePrice(150, gameState);
+      marketItems.push({
+        key: 'mkt_sandals',
+        icon: 'status_sandals',
+        name: 'รองเท้าแตะคู่ใหม่ (฿' + sandalsMktPrice + ')',
+        shortDesc: 'เปลี่ยนรองเท้าแตะคู่ใหม่! แก้สถานะ "รองเท้าแตะขาด" (เดินไวปกติ) + ความสุข +4%',
+        badgeText: !locStat.open ? 'ปิดทำการ' : '-฿' + sandalsMktPrice,
+        badgeIcon: !locStat.open ? 'lock' : 'status_sandals',
+        badgeType: !locStat.open ? 'time' : 'money',
+        effects: [
+          { icon: 'sparkle', text: 'แก้สถานะ "รองเท้าแตะขาด" และ "เหม่อลอย"', tone: 'good' },
+          { icon: 'happy', text: 'ความสุข + (+4%)', tone: 'good' },
+          { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
+        ],
+        requirements: [
+          { ok: locStat.open, text: 'เปิดให้บริการ' },
+          { ok: p.cash >= sandalsMktPrice, text: 'เงินสดพอ (฿' + sandalsMktPrice + ')' }
+        ],
+        actionType: 'buy_sandals',
+        payload: null,
+        ctaIcon: locStat.open ? 'status_sandals' : 'lock',
+        ctaLabel: locStat.open ? 'ซื้อรองเท้าใหม่ (-฿' + sandalsMktPrice + ')' : 'ปิดทำการ',
+        disabled: !locStat.open || p.cash < sandalsMktPrice
+      });
+
       return [{ id: 'market_food', icon: 'noodle', label: 'ของกิน & เสบียง', items: marketItems }];
     }
 
     if (locId === 'mookata') {
+      var mooFestSale = Boolean((gameState.foodFestivalDiscount || 0) > 0);
+      var mooMarketSale = Boolean(gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0);
       var mooItems = DATA.MOOKATA_ACTIONS.map(function (moo) {
         var mooHealth = moo.id === 'mookata_vip' ? 16 : 10;
+        var mooPrice = State.getEffectivePrice(moo.price, gameState, { isFood: true });
+        var mooEffs = [
+          { icon: 'food', text: 'ความหิว +++ (+' + moo.foodGain + ')', tone: 'good' },
+          { icon: 'happy', text: 'ความสุข ' + (moo.happyGain >= 20 ? '+++' : '++') + ' (+' + moo.happyGain + '%)', tone: 'good' },
+          { icon: 'heart', text: 'สุขภาพ ++ (+' + mooHealth + '%) / พลัง +10%', tone: 'good' }
+        ];
+        if (mooFestSale && mooPrice <= Math.round(moo.price * 0.55)) {
+          mooEffs.push({ icon: 'sale_tag', text: 'เทศกาลอาหารลด 50%! (ปกติ ฿' + moo.price + ')', tone: 'good' });
+        } else if (mooMarketSale && mooPrice < moo.price) {
+          mooEffs.push({ icon: 'sale_tag', text: 'ลดล้างสต็อก -30% (ปกติ ฿' + moo.price + ')', tone: 'good' });
+        }
+        mooEffs.push({ icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(moo.durationMinutes), tone: 'time' });
+        var mooDiscTag =
+          mooFestSale && mooPrice <= Math.round(moo.price * 0.55)
+            ? ' (-50%)'
+            : mooMarketSale && mooPrice < moo.price
+            ? ' (-30%)'
+            : '';
         return {
           key: moo.id,
           icon: moo.icon,
           name: moo.name,
           shortDesc: moo.description,
-          badgeText: !locStat.open ? 'ร้านปิด' : '-฿' + moo.price,
-          badgeIcon: !locStat.open ? 'lock' : 'cash',
+          badgeText: !locStat.open ? 'ร้านปิด' : '-฿' + mooPrice + mooDiscTag,
+          badgeIcon: !locStat.open ? 'lock' : mooFestSale || mooMarketSale ? 'sale_tag' : 'cash',
           badgeType: !locStat.open ? 'time' : 'money',
-          effects: [
-            { icon: 'food', text: 'ความหิว +++ (+' + moo.foodGain + ')', tone: 'good' },
-            { icon: 'happy', text: 'ความสุข ' + (moo.happyGain >= 20 ? '+++' : '++') + ' (+' + moo.happyGain + '%)', tone: 'good' },
-            { icon: 'heart', text: 'สุขภาพ ++ (+' + mooHealth + '%) / พลัง +10%', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(moo.durationMinutes), tone: 'time' }
-          ],
+          effects: mooEffs,
           requirements: [
             { ok: locStat.open, text: 'เปิดทุกวัน 17:00 - 24:00 น.' },
-            { ok: p.cash >= moo.price, text: 'เงินสดพอ (฿' + moo.price + ')' }
+            { ok: p.cash >= mooPrice, text: 'เงินสดพอ (฿' + mooPrice + ')' }
           ],
           actionType: 'mookata',
           payload: moo.id,
           ctaIcon: locStat.open ? moo.icon : 'lock',
-          ctaLabel: locStat.open ? 'เปิดเตากินเลย (-฿' + moo.price + ')' : 'ปิดทำการ (เปิด 17:00 - 24:00 น.)',
-          disabled: !locStat.open || p.cash < moo.price
+          ctaLabel: locStat.open ? 'เปิดเตากินเลย (-฿' + mooPrice + ')' : 'ปิดทำการ (เปิด 17:00 - 24:00 น.)',
+          disabled: !locStat.open || p.cash < mooPrice
         };
       });
 
@@ -1552,6 +1733,7 @@
         });
       }
 
+      var hasTornClothes = State.hasStatus && State.hasStatus(p, 'torn_clothes');
       var applyTiles = DATA.JOBS.map(function (job) {
         var isCurrent = p.jobId === job.id;
         var reqCheck = State.canApplyJob(p, job);
@@ -1560,6 +1742,10 @@
           {
             ok: slotOpen,
             text: 'ศูนย์จัดหางานเปิด 08:00 - 17:00 น.'
+          },
+          {
+            ok: !hasTornClothes,
+            text: hasTornClothes ? 'เสื้อผ้าขาด! ซื้อชุดใหม่ที่ห้าง/ตลาดก่อนสมัคร' : 'แต่งกายเรียบร้อย'
           }
         ];
         if (job.reqCourseId) {
@@ -1590,9 +1776,15 @@
           requirements: reqs,
           actionType: 'apply_job',
           payload: job.id,
-          ctaIcon: isCurrent ? 'check' : !slotOpen ? 'lock' : job.icon,
-          ctaLabel: isCurrent ? 'กำลังทำอาชีพนี้อยู่' : !slotOpen ? 'อยู่นอกเวลาทำการ' : 'สมัครงานนี้ (45 นาที)',
-          disabled: isCurrent || !slotOpen || !reqCheck.ok
+          ctaIcon: isCurrent ? 'check' : !slotOpen || hasTornClothes ? 'lock' : job.icon,
+          ctaLabel: isCurrent
+            ? 'กำลังทำอาชีพนี้อยู่'
+            : !slotOpen
+            ? 'อยู่นอกเวลาทำการ'
+            : hasTornClothes
+            ? 'เสื้อผ้าขาด! สมัครไม่ได้'
+            : 'สมัครงานนี้ (45 นาที)',
+          disabled: isCurrent || !slotOpen || hasTornClothes || !reqCheck.ok
         };
       });
 
@@ -1786,7 +1978,7 @@
           effects: [
             { icon: 'card', text: 'สุ่มการ์ด 1 ใบจากสำรับ 14 ใบ', tone: 'good' },
             { icon: 'spy_glass', text: 'ถือได้สูงสุด ' + mallMaxHand + ' ใบในมือ', tone: 'info' },
-            { icon: 'clock', text: 'เปิดซองไว (10 น.)', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: locStat.open, text: 'ห้างเปิด 10:00 - 22:00 น.' },
@@ -1798,6 +1990,52 @@
           ctaIcon: !locStat.open || mallHandFull ? 'lock' : 'gift',
           ctaLabel: mallHandFull ? 'การ์ดบนมือเต็มแล้ว (5/5 ใบ)' : !locStat.open ? 'ห้างปิด' : 'เปิดซองสุ่มการ์ด! (-฿' + mallPackPrice + ')',
           disabled: !locStat.open || mallHandFull || p.cash < mallPackPrice
+        },
+        {
+          key: 'mall_clothes',
+          icon: 'suit',
+          name: 'เสื้อผ้าชุดใหม่ (฿' + State.getEffectivePrice(200, gameState) + ')',
+          shortDesc: 'เปลี่ยนชุดใหม่แก้สถานะ "เสื้อผ้าขาด" ทันที + เพิ่มความสุข +5%',
+          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + State.getEffectivePrice(200, gameState),
+          badgeIcon: !locStat.open ? 'lock' : 'suit',
+          badgeType: !locStat.open ? 'time' : 'money',
+          effects: [
+            { icon: 'sparkle', text: 'รักษาสถานะ "เสื้อผ้าขาด" ทันที', tone: 'good' },
+            { icon: 'happy', text: 'ความสุข + (+5%)', tone: 'good' },
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
+          ],
+          requirements: [
+            { ok: locStat.open, text: 'ห้างเปิด 10:00 - 22:00 น.' },
+            { ok: p.cash >= State.getEffectivePrice(200, gameState), text: 'เงินสด ฿' + State.getEffectivePrice(200, gameState) }
+          ],
+          actionType: 'buy_clothes',
+          payload: null,
+          ctaIcon: locStat.open ? 'suit' : 'lock',
+          ctaLabel: locStat.open ? 'ซื้อชุดใหม่ (-฿' + State.getEffectivePrice(200, gameState) + ')' : 'ห้างปิด',
+          disabled: !locStat.open || p.cash < State.getEffectivePrice(200, gameState)
+        },
+        {
+          key: 'mall_sandals',
+          icon: 'status_sandals',
+          name: 'รองเท้าแตะคู่ใหม่ (฿' + State.getEffectivePrice(150, gameState) + ')',
+          shortDesc: 'เปลี่ยนรองเท้าใหม่! แก้สถานะ "รองเท้าแตะขาด" เดินไวปกติ + ความสุข +4%',
+          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + State.getEffectivePrice(150, gameState),
+          badgeIcon: !locStat.open ? 'lock' : 'status_sandals',
+          badgeType: !locStat.open ? 'time' : 'money',
+          effects: [
+            { icon: 'sparkle', text: 'แก้สถานะ "รองเท้าแตะขาด" และ "เหม่อลอย"', tone: 'good' },
+            { icon: 'happy', text: 'ความสุข + (+4%)', tone: 'good' },
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
+          ],
+          requirements: [
+            { ok: locStat.open, text: 'ห้างเปิด 10:00 - 22:00 น.' },
+            { ok: p.cash >= State.getEffectivePrice(150, gameState), text: 'เงินสด ฿' + State.getEffectivePrice(150, gameState) }
+          ],
+          actionType: 'buy_sandals',
+          payload: null,
+          ctaIcon: locStat.open ? 'status_sandals' : 'lock',
+          ctaLabel: locStat.open ? 'ซื้อรองเท้าใหม่ (-฿' + State.getEffectivePrice(150, gameState) + ')' : 'ห้างปิด',
+          disabled: !locStat.open || p.cash < State.getEffectivePrice(150, gameState)
         }
       ]).concat(
         (DATA.ACTION_CARDS || []).map(function (card) {
@@ -1848,7 +2086,7 @@
           badgeType: !bankTilesOpen ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย + (+2%/สัปดาห์)', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1870,7 +2108,7 @@
           badgeType: !bankTilesOpen ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย ++ (+2%/สัปดาห์)', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1893,7 +2131,7 @@
           owned: p.lotteryUsedThisWeek,
           effects: [
             { icon: 'sparkle', text: 'ลุ้นโชค +++ (สูงสุด +฿3,500)', tone: 'info' },
-            { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1922,7 +2160,7 @@
             { icon: 'cash', text: 'ลุ้นรางวัลทันที +฿300 ถึง +฿1,800', tone: 'good' },
             { icon: 'happy', text: 'ความสุข +8%', tone: 'good' },
             { icon: 'backpack', text: 'เก็บไว้ในกระเป๋าใช้ได้ไม่จำกัดรอบ', tone: 'info' },
-            { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1948,7 +2186,7 @@
           badgeType: !atmOpenNow ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย + (+2%/สัปดาห์)', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1970,7 +2208,7 @@
           badgeType: 'time',
           effects: [
             { icon: 'cash', text: 'เงินสด + (+฿1,000)', tone: 'info' },
-            { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -1992,7 +2230,7 @@
           badgeType: 'time',
           effects: [
             { icon: 'cash', text: 'เงินสด ++ (+฿5,000)', tone: 'info' },
-            { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
+            { icon: 'clock', text: 'ใช้เวลา 30 นาที', tone: 'time' }
           ],
           requirements: [
             { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
@@ -3142,7 +3380,7 @@
         icon: 'lunchbox',
         title: 'ข้าวกล่องเซเว่น',
         count: p.foodStock || 0,
-        desc: 'เปิดกินได้ทุกที่: ความหิว +45%, พลัง +6%, สุข +4% (10 น.)',
+        desc: 'เปิดกินได้ทุกที่: ความหิว +45%, พลัง +6%, สุข +4% (30 น.)',
         btnText: 'เปิดกินเลย'
       },
       {
@@ -3151,7 +3389,7 @@
         icon: 'coffee_can',
         title: 'กาแฟกระป๋องสุดเข้ม',
         count: p.cannedCoffee || 0,
-        desc: 'กระดกเติมไฟทุกที่: พลังงาน +30%, สุข +3% (5 น.)',
+        desc: 'กระดกเติมไฟทุกที่: พลังงาน +30%, สุข +3% (30 น.)',
         btnText: 'ดื่มแก้ง่วง'
       },
       {
@@ -3160,7 +3398,7 @@
         icon: 'inhaler',
         title: 'ยาดมสมุนไพร',
         count: p.herbalInhalers || 0,
-        desc: 'สูดสดชื่นทันที: พลัง +25%, สุขภาพ +12%, สุข +10% (5 น.)',
+        desc: 'สูดสดชื่นทันที: พลัง +25%, สุขภาพ +12%, สุข +10% (30 น.)',
         btnText: 'สูดดมเลย'
       }
     ];
@@ -3535,6 +3773,99 @@
     }, 3000);
   }
 
+  function renderStatusInfoModal(statusId) {
+    var body = document.getElementById('status-info-body');
+    if (!body || !LifeGrind.State || !LifeGrind.State.STATUS_EFFECTS_MAP) return;
+    var st = LifeGrind.State.STATUS_EFFECTS_MAP[statusId];
+    if (!st) return;
+
+    body.innerHTML =
+      '<div class="status-detail-card">' +
+      '<div class="status-detail-head tone-' +
+      escapeHtml(st.tone || 'danger') +
+      '">' +
+      '<span class="ci">' +
+      icon(st.icon || 'warn', 38) +
+      '</span>' +
+      '<div><strong style="font-size:17px;">' +
+      escapeHtml(st.name) +
+      '</strong><div style="font-size:11.5px;color:#475569;font-weight:800;">สถานะผิดปกติติดตัว</div></div>' +
+      '</div>' +
+      '<div class="status-detail-box"><strong>ผลกระทบ:</strong> ' +
+      escapeHtml(st.effectText) +
+      '</div>' +
+      '<div class="status-detail-box cure-box"><strong>วิธีรักษาให้หาย:</strong> ' +
+      escapeHtml(st.cureText) +
+      '</div>' +
+      '</div>';
+
+    openModal('modal-status-info');
+  }
+
+  var roundEventTimer = null;
+
+  function showRoundEventModal(ev) {
+    if (typeof document === 'undefined' || !ev) return;
+    var overlay = document.getElementById('round-event-overlay');
+    if (!overlay) return;
+
+    var toneCls = 'tone-' + (ev.tone || 'gold');
+    overlay.innerHTML =
+      '<div class="round-event-card ' +
+      escapeHtml(toneCls) +
+      '">' +
+      '<div class="round-event-top">' +
+      '<span class="round-event-eyebrow">CITY ROUND EVENT • รอบที่ ' +
+      escapeHtml(String(ev.roundCount || 1)) +
+      '</span>' +
+      '<button type="button" class="btn-comic-close" id="btn-close-round-event">X</button>' +
+      '</div>' +
+      '<div class="round-event-body">' +
+      '<div class="round-event-icon-box"><span class="ci">' +
+      icon(ev.icon || 'lottery', 40) +
+      '</span></div>' +
+      '<div>' +
+      '<h3 class="round-event-title">' +
+      escapeHtml(ev.title || 'อีเวนต์ประจำรอบ!') +
+      '</h3>' +
+      '<p class="round-event-sub">' +
+      escapeHtml(ev.subtitle || '') +
+      '</p>' +
+      '</div>' +
+      '</div>' +
+      '<div class="round-event-timer-track"><div id="round-event-timer-fill"></div></div>' +
+      '</div>';
+
+    overlay.classList.remove('hidden');
+
+    var closeBtn = document.getElementById('btn-close-round-event');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        if (roundEventTimer) {
+          clearInterval(roundEventTimer);
+          roundEventTimer = null;
+        }
+        overlay.classList.add('hidden');
+        overlay.innerHTML = '';
+      });
+    }
+
+    if (roundEventTimer) clearInterval(roundEventTimer);
+    var remainMs = 5000;
+    roundEventTimer = setInterval(function () {
+      remainMs -= 200;
+      if (remainMs <= 0 || overlay.classList.contains('hidden')) {
+        clearInterval(roundEventTimer);
+        roundEventTimer = null;
+        overlay.classList.add('hidden');
+        overlay.innerHTML = '';
+        return;
+      }
+      var fillEl = document.getElementById('round-event-timer-fill');
+      if (fillEl) fillEl.style.width = Math.max(0, (remainMs / 5000) * 100) + '%';
+    }, 200);
+  }
+
   function spawnFloatingPopup(text, tone, anchorKey, delayMs) {
     if (typeof document === 'undefined') return;
     var layer = document.getElementById('floating-popup-layer');
@@ -3749,6 +4080,83 @@
     }
   }
 
+  function renderLifeTwistModal(gameState, pendingTwist) {
+    var headEl = document.getElementById('life-twist-heading');
+    var subEl = document.getElementById('life-twist-subhint');
+    var cardEl = document.getElementById('life-twist-card');
+    var frontEl = document.getElementById('life-twist-front-body');
+    var flipBtn = document.getElementById('btn-flip-life-twist');
+    var acceptBtn = document.getElementById('btn-accept-life-twist');
+
+    var turnNum = (pendingTwist && pendingTwist.turnNumber) || 4;
+    var actorName =
+      (pendingTwist && pendingTwist.actorName) ||
+      (LifeGrind.State.getActivePlayer(gameState) && LifeGrind.State.getActivePlayer(gameState).name) ||
+      'คุณ';
+
+    if (headEl) {
+      headEl.textContent = 'การ์ดสุ่มชะตาชีวิต (รอบที่ ' + turnNum + ')';
+    }
+    if (subEl) {
+      subEl.textContent =
+        'ครบ 3 รอบแล้ว! ' + actorName + ' ต้องกดเปิดการ์ดลุ้นชะตาชีวิตก่อนเริ่มเดินในเทิร์นนี้';
+    }
+    if (cardEl) cardEl.classList.remove('is-flipped');
+    if (frontEl) {
+      frontEl.className = 'life-twist-face life-twist-face-front';
+      frontEl.innerHTML = '';
+    }
+    if (flipBtn) {
+      flipBtn.disabled = false;
+      flipBtn.classList.remove('hidden');
+    }
+    if (acceptBtn) {
+      acceptBtn.classList.add('hidden');
+    }
+    openModal('modal-life-twist');
+  }
+
+  function revealLifeTwistModal(twistResult) {
+    if (!twistResult || !twistResult.card) return;
+    var card = twistResult.card;
+    var cardEl = document.getElementById('life-twist-card');
+    var frontEl = document.getElementById('life-twist-front-body');
+    var subEl = document.getElementById('life-twist-subhint');
+    var flipBtn = document.getElementById('btn-flip-life-twist');
+    var acceptBtn = document.getElementById('btn-accept-life-twist');
+
+    if (frontEl) {
+      frontEl.className =
+        'life-twist-face life-twist-face-front ' +
+        (twistResult.isLucky ? 'is-lucky' : 'is-unlucky');
+      frontEl.innerHTML =
+        '<span class="life-twist-pill">' +
+        (twistResult.isLucky ? 'การ์ดโชคดี!' : 'การ์ดซวยประจำรอบ!') +
+        '</span>' +
+        '<div class="life-twist-icon-box">' +
+        icon(card.icon || 'card', 46) +
+        '</div>' +
+        '<h3 class="life-twist-title">' +
+        escapeHtml(card.name) +
+        '</h3>' +
+        '<p class="life-twist-desc">' +
+        escapeHtml(card.subtitle) +
+        '</p>';
+    }
+    if (subEl) {
+      subEl.textContent = twistResult.feedText || '';
+    }
+    if (flipBtn) {
+      flipBtn.classList.add('hidden');
+    }
+    if (acceptBtn) {
+      acceptBtn.classList.remove('hidden');
+    }
+    if (cardEl) {
+      cardEl.classList.add('is-flipped');
+    }
+  }
+
   LifeGrind.UI = {
     ROAD_NODES: ROAD_NODES,
     ROAD_ADJ: ROAD_ADJ,
@@ -3834,6 +4242,10 @@
     renderTargetPickerModal: renderTargetPickerModal,
     showSpyPeekModal: showSpyPeekModal,
     showCardSplash: showCardSplash,
+    renderStatusInfoModal: renderStatusInfoModal,
+    showRoundEventModal: showRoundEventModal,
+    renderLifeTwistModal: renderLifeTwistModal,
+    revealLifeTwistModal: revealLifeTwistModal,
     spawnFloatingPopup: spawnFloatingPopup,
     spawnStatDiffPopups: spawnStatDiffPopups,
     renderGoalsModal: renderGoalsModal,

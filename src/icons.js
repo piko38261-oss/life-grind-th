@@ -581,7 +581,49 @@
       '<rect x="8" y="9" width="32" height="30" rx="6" fill="#fffdf7" stroke="#1b1b22" stroke-width="2.6"/>' +
       '<line x1="14" y1="17" x2="34" y2="17" stroke="#1b1b22" stroke-width="2.8" stroke-linecap="round"/>' +
       '<line x1="14" y1="24" x2="34" y2="24" stroke="#2563eb" stroke-width="2.8" stroke-linecap="round"/>' +
-      '<line x1="14" y1="31" x2="27" y2="31" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round"/>'
+      '<line x1="14" y1="31" x2="27" y2="31" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round"/>',
+
+    status_starving:
+      '<circle cx="24" cy="25" r="15" fill="#fee2e2" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<circle cx="24" cy="25" r="9.5" fill="#ffffff" stroke="#1b1b22" stroke-width="2"/>' +
+      '<circle cx="35" cy="13" r="6" fill="#ef4444" stroke="#1b1b22" stroke-width="2.2"/>' +
+      '<line x1="35" y1="10" x2="35" y2="13.5" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<circle cx="35" cy="16" r="1.2" fill="#ffffff"/>',
+
+    status_torn:
+      '<path d="M12 14 L18 11 C21 15, 27 15, 30 11 L36 14 L41 21 L35 25 L33 22 V38 H15 V22 L13 25 L7 21 Z" fill="#fca5a5" stroke="#1b1b22" stroke-width="2.5" stroke-linejoin="round"/>' +
+      '<path d="M23 19 L27 25 L21 30 L26 35" fill="none" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    status_tired:
+      '<circle cx="24" cy="24" r="15" fill="#ede9fe" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<path d="M14 23 Q18 27 22 23" fill="none" stroke="#6d28d9" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M26 23 Q30 27 34 23" fill="none" stroke="#6d28d9" stroke-width="3" stroke-linecap="round"/>' +
+      '<line x1="15" y1="21" x2="21" y2="21" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<line x1="27" y1="21" x2="33" y2="21" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="M19 32 Q24 29 29 32" fill="none" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round"/>',
+
+    status_backpain:
+      '<circle cx="24" cy="24" r="15" fill="#ffedd5" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<polygon points="27,10 16,25 24,25 21,38 33,22 25,22" fill="#f97316" stroke="#1b1b22" stroke-width="2.3" stroke-linejoin="round"/>',
+
+    status_daydream:
+      '<circle cx="24" cy="24" r="15" fill="#fce7f3" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<path d="M24 35 C15 29, 13 22, 16 17 C19 13, 23 15, 24 18 C25 15, 29 13, 32 17 C35 22, 33 29, 24 35 Z" fill="#f43f5e" stroke="#1b1b22" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '<path d="M24 18 L21 24 L26 27 L23 33" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    status_sandals:
+      '<circle cx="24" cy="24" r="15" fill="#fef3c7" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<ellipse cx="24" cy="25" rx="9" ry="13" transform="rotate(-18 24 25)" fill="#38bdf8" stroke="#1b1b22" stroke-width="2.4"/>' +
+      '<path d="M18 20 Q23 14 27 21" fill="none" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<line x1="25" y1="22" x2="29" y2="25" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M14 33 L19 30" stroke="#1b1b22" stroke-width="2" stroke-linecap="round"/>',
+
+    status_phone:
+      '<circle cx="24" cy="24" r="15" fill="#fee2e2" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<rect x="16" y="10" width="16" height="28" rx="3" fill="#334155" stroke="#1b1b22" stroke-width="2.4"/>' +
+      '<rect x="18.5" y="13.5" width="11" height="19" rx="1.5" fill="#cbd5e1" stroke="#1b1b22" stroke-width="1.6"/>' +
+      '<path d="M20 17 L28 29 M28 17 L20 29" stroke="#dc2626" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<circle cx="24" cy="35" r="1.3" fill="#ffffff"/>'
   };
 
   function getComicIcon(iconKey, size) {

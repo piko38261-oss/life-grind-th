@@ -5436,6 +5436,18 @@ button {
 }
 
 @media screen and (orientation: landscape) and (max-height: 520px) {
+  .topbar-clock-pill {
+    padding: 2px 6px;
+    gap: 3px;
+    font-size: 9.5px;
+    border-width: 2px;
+  }
+
+  .topbar-clock-pill .ci svg {
+    width: 11px;
+    height: 11px;
+  }
+
   .hotspot-closed-tag {
     top: calc(50% + 14px);
     padding: 1px 5px;
@@ -5491,6 +5503,26 @@ button {
   margin-top: 6px;
 }
 
+.topbar-clock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-comic);
+  background: #fef9c3;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.topbar-clock-pill.period-morning { background: #fef08a; color: #1b1b22; }
+.topbar-clock-pill.period-afternoon { background: #bbf7d0; color: #14532d; }
+.topbar-clock-pill.period-evening { background: #fed7aa; color: #7c2d12; }
+.topbar-clock-pill.period-night { background: #1e293b; color: #f8fafc; }
+
 .lobby-version-badge {
   display: inline-flex;
   align-items: center;
@@ -5502,4 +5534,417 @@ button {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.03em;
+}
+
+/* ===== Top Bar Status Effect Badges ===== */
+.topbar-status-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.topbar-status-badges:empty {
+  display: none;
+}
+
+.status-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease;
+}
+
+.status-badge-btn:hover {
+  transform: translateY(-1px);
+}
+
+.status-badge-btn.tone-danger {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #b91c1c;
+}
+
+.status-badge-btn.tone-warn {
+  background: #ffedd5;
+  color: #9a3412;
+  border-color: #ea580c;
+}
+
+.modal-status-window {
+  width: min(440px, 92vw);
+}
+
+.status-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.status-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 3px solid var(--ink);
+  background: #fffdf7;
+}
+
+.status-detail-head.tone-danger { background: #fee2e2; border-color: #b91c1c; }
+.status-detail-head.tone-warn { background: #ffedd5; border-color: #ea580c; }
+
+.status-detail-box {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 2.5px solid var(--ink);
+  background: #fffdf7;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.status-detail-box.cure-box {
+  background: #dcfce7;
+  color: #14532d;
+}
+
+/* ===== Round City Event Modal Overlay (5 Seconds) ===== */
+.round-event-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.round-event-overlay.hidden {
+  display: none;
+}
+
+.round-event-card {
+  width: min(500px, 94vw);
+  padding: 16px 20px;
+  border-radius: 22px;
+  border: 4px solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  background: #fffdf7;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  animation: cardSplashPop 0.36s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.round-event-card.tone-gold { background: linear-gradient(180deg, #fef08a 0%, #fffdf7 46%); }
+.round-event-card.tone-green { background: linear-gradient(180deg, #bbf7d0 0%, #fffdf7 46%); }
+.round-event-card.tone-purple { background: linear-gradient(180deg, #e9d5ff 0%, #fffdf7 46%); }
+.round-event-card.tone-danger { background: linear-gradient(180deg, #fecaca 0%, #fffdf7 46%); }
+
+.round-event-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.round-event-eyebrow {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #ffd24c;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.round-event-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.round-event-icon-box {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  border: 3px solid var(--ink);
+  background: #ffffff;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.round-event-title {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.round-event-sub {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #1e293b;
+  line-height: 1.35;
+}
+
+.round-event-timer-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+#round-event-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.2s linear;
+}
+
+@media screen and (orientation: landscape) and (max-height: 520px) {
+  .status-badge-btn {
+    padding: 1.5px 6px;
+    font-size: 9px;
+    border-width: 1.8px;
+    gap: 3px;
+  }
+
+  .status-badge-btn .ci svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .round-event-card {
+    padding: 11px 15px;
+    gap: 8px;
+  }
+
+  .round-event-title {
+    font-size: 15px;
+  }
+
+  .round-event-sub {
+    font-size: 11.5px;
+  }
+}
+
+/* ===== Turn-4 Life Twist Card Modal (3D Flip) ===== */
+.modal-life-twist-window {
+  width: min(440px, 94vw);
+}
+
+.life-twist-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.life-twist-subhint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #1e293b;
+  text-align: center;
+}
+
+.life-twist-stage {
+  width: 240px;
+  height: 300px;
+  perspective: 1100px;
+}
+
+.life-twist-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.life-twist-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.life-twist-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  border: 4px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.life-twist-face-back {
+  background: #1e293b;
+}
+
+.life-twist-back-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.life-twist-back-badge {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  background: #ffd24c;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 2px 2px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.life-twist-face-front {
+  transform: rotateY(180deg);
+  padding: 16px 14px;
+  gap: 10px;
+  text-align: center;
+  background: linear-gradient(180deg, #fee2e2 0%, #fffdf7 48%);
+}
+
+.life-twist-face-front.is-lucky {
+  background: linear-gradient(180deg, #fef08a 0%, #dcfce7 50%, #fffdf7 100%);
+  border-color: #15803d;
+}
+
+.life-twist-face-front.is-unlucky {
+  background: linear-gradient(180deg, #fecaca 0%, #fffdf7 55%);
+  border-color: #b91c1c;
+}
+
+.life-twist-pill {
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffffff;
+  background: #dc2626;
+}
+
+.life-twist-face-front.is-lucky .life-twist-pill {
+  background: #16a34a;
+}
+
+.life-twist-icon-box {
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  border: 3px solid var(--ink);
+  background: #ffffff;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.life-twist-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.life-twist-desc {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #334155;
+  line-height: 1.4;
+}
+
+.life-twist-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.life-twist-actions .btn-comic {
+  min-width: 210px;
+  justify-content: center;
+}
+
+.topbar-savings-btn.is-blocked {
+  opacity: 0.65;
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+@media screen and (orientation: landscape) and (max-height: 520px) {
+  .modal-life-twist-window {
+    width: min(490px, 92vw);
+  }
+
+  .life-twist-body {
+    gap: 8px;
+  }
+
+  .life-twist-subhint {
+    font-size: 11px;
+  }
+
+  .life-twist-stage {
+    width: 380px;
+    height: 175px;
+  }
+
+  .life-twist-face-front {
+    padding: 10px 14px;
+    gap: 6px;
+  }
+
+  .life-twist-icon-box {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+  }
+
+  .life-twist-icon-box svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .life-twist-title {
+    font-size: 15px;
+  }
+
+  .life-twist-desc {
+    font-size: 11px;
+    line-height: 1.3;
+  }
 }

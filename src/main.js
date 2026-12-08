@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v1.1';
+  var APP_VERSION = 'v1.5';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -14,6 +14,7 @@
     myPlayerId: null,
     lastHumanViewerId: null,
     awaitingHandoff: false,
+    turnTransitioning: false,
     lastSeenStateVersion: 0,
     botRunning: false,
     wasMyTurn: false
@@ -85,7 +86,8 @@
       active &&
       !active.isAI &&
       !viewerState.botRunning &&
-      !viewerState.awaitingHandoff
+      !viewerState.awaitingHandoff &&
+      !viewerState.turnTransitioning
     ) {
       if (mode === 'firebase') {
         isMyTurn = Boolean(myId && active.id === myId);
@@ -94,10 +96,24 @@
       }
     }
 
+    var pendingTwist = Boolean(
+      gameState &&
+        gameState.started &&
+        !gameState.gameOver &&
+        active &&
+        !active.isAI &&
+        LifeGrind.State.hasPendingLifeTwistFor(gameState, active.id) &&
+        (mode === 'firebase'
+          ? Boolean(myId && active.id === myId)
+          : Boolean(active.isLocalControlled || (myId && active.id === myId)))
+    );
+
     return {
       viewerPlayerId: viewerPlayerId,
       isMyTurn: isMyTurn,
       awaitingHandoff: viewerState.awaitingHandoff,
+      turnTransitioning: viewerState.turnTransitioning,
+      pendingLifeTwist: pendingTwist,
       roomCode: sess.roomCode || null,
       roomMode: mode
     };
@@ -109,14 +125,34 @@
   }
 
   function pushGameStateToRoom() {
-    if (!gameState || !LifeGrind.Multiplayer) return;
+    if (!gameState || !LifeGrind.Multiplayer) return Promise.resolve();
     var Mp = LifeGrind.Multiplayer;
-    if (!Mp.getSession().roomCode) return;
+    var active = LifeGrind.State.getActivePlayer(gameState);
+    if (active) {
+      var rawMins = active.currentMinutes != null ? Math.round(active.currentMinutes) : 480;
+      var normMins = ((rawMins % 1440) + 1440) % 1440;
+      gameState.currentMinutes = rawMins;
+      gameState.dayOfWeek = active.dayOfWeek;
+      gameState.week = active.week;
+      gameState.syncedClock = {
+        day: ((active.week || 1) - 1) * 7 + (active.dayOfWeek || 1),
+        totalDays: gameState.totalDays || (((active.week || 1) - 1) * 7 + (active.dayOfWeek || 1)),
+        week: active.week || 1,
+        dayOfWeek: active.dayOfWeek || 1,
+        hour: Math.floor(normMins / 60),
+        minute: normMins % 60,
+        timeMinutes: normMins,
+        rawMinutes: rawMins,
+        activePlayerId: active.id,
+        activePlayerName: active.name
+      };
+    }
+    if (!Mp.getSession().roomCode) return Promise.resolve();
     var p = Mp.syncGameState(gameState);
     if (gameState && gameState.stateVersion) {
       viewerState.lastSeenStateVersion = gameState.stateVersion;
     }
-    p.catch(function () {
+    return p.catch(function () {
       // Keep local play intact on transient sync error
     });
   }
@@ -152,6 +188,7 @@
     if (botTurnTimer) clearTimeout(botTurnTimer);
     viewerState.botRunning = false;
     viewerState.awaitingHandoff = false;
+    viewerState.turnTransitioning = false;
     if (LifeGrind.UI.cancelAnimations) LifeGrind.UI.cancelAnimations();
     if (LifeGrind.Multiplayer) LifeGrind.Multiplayer.leaveRoom();
 
@@ -162,11 +199,13 @@
     LifeGrind.UI.closeModal('modal-help');
     LifeGrind.UI.closeModal('modal-goals');
     LifeGrind.UI.closeModal('modal-savings');
+    LifeGrind.UI.closeModal('modal-status-info');
     LifeGrind.UI.closeModal('modal-backpack');
     LifeGrind.UI.closeModal('modal-cards');
     LifeGrind.UI.closeModal('modal-card-target');
     LifeGrind.UI.closeModal('modal-spy-peek');
     LifeGrind.UI.closeModal('modal-turn-handoff');
+    LifeGrind.UI.closeModal('modal-life-twist');
     if (LifeGrind.UI.resetLiveActionFeed) LifeGrind.UI.resetLiveActionFeed();
 
     var nameInput = document.getElementById('lobby-name-input');
@@ -185,6 +224,7 @@
     gameState.winner = winnerId;
     LifeGrind.UI.closeLocationModal();
     LifeGrind.UI.closeModal('modal-turn-handoff');
+    LifeGrind.UI.closeModal('modal-life-twist');
     LifeGrind.UI.closeModal('modal-summary');
     syncAndRender();
     pushGameStateToRoom();
@@ -201,8 +241,21 @@
 
   function ensureMyTurn(silent) {
     if (!gameState || !gameState.started || gameState.gameOver) return false;
+    if (viewerState.turnTransitioning) return false;
     if (LifeGrind.UI.isAnimatingMove && LifeGrind.UI.isAnimatingMove()) return false;
     var ctx = getViewerContext();
+    if (ctx.pendingLifeTwist) {
+      if (!silent) {
+        LifeGrind.Audio.playAlert();
+        LifeGrind.UI.showToast(
+          'กรุณากดเปิดการ์ดสุ่มชะตาชีวิตก่อนเริ่มเดินในเทิร์นนี้!',
+          'error',
+          'card'
+        );
+      }
+      maybeOpenLifeTwistModal();
+      return false;
+    }
     if (!ctx.isMyTurn) {
       if (!silent) {
         var active = LifeGrind.State.getActivePlayer(gameState);
@@ -235,20 +288,86 @@
     }
   }
 
+  function maybeOpenLifeTwistModal() {
+    if (!gameState || !gameState.started || gameState.gameOver || viewerState.awaitingHandoff) {
+      return false;
+    }
+    var active = LifeGrind.State.getActivePlayer(gameState);
+    if (!active || active.isAI) return false;
+    if (!LifeGrind.State.hasPendingLifeTwistFor(gameState, active.id)) return false;
+
+    var Mp = LifeGrind.Multiplayer;
+    var mode = Mp ? Mp.getRoomMode() : 'local';
+    var myId = (Mp && Mp.getSession().myPlayerId) || viewerState.myPlayerId;
+    var controlledByViewer =
+      mode === 'firebase'
+        ? Boolean(myId && active.id === myId)
+        : Boolean(active.isLocalControlled || (myId && active.id === myId));
+    if (!controlledByViewer) return false;
+
+    LifeGrind.UI.renderLifeTwistModal(gameState, gameState.pendingLifeTwist);
+    return true;
+  }
+
+  function emitStatusChangeFeeds(actor, changes) {
+    if (!actor || !Array.isArray(changes) || !changes.length) return;
+    changes.forEach(function (ch) {
+      if (!ch || !ch.statusName) return;
+      var msg =
+        ch.type === 'added'
+          ? actor.name + ' ติดสถานะ ' + ch.statusName + '!'
+          : actor.name + ' หายจากสถานะ ' + ch.statusName + ' แล้ว!';
+      emitActionFeed(actor, ch.icon || 'warn', msg);
+      LifeGrind.UI.showToast(msg, ch.type === 'added' ? 'error' : 'success', ch.icon || 'warn');
+    });
+  }
+
   function finishTurnAdvance(prevActorName, prevViewerId) {
-    if (!gameState || gameState.gameOver) return;
+    if (!gameState || gameState.gameOver) {
+      viewerState.turnTransitioning = false;
+      return;
+    }
     var State = LifeGrind.State;
     var Mp = LifeGrind.Multiplayer;
     var nextActor = State.advanceTurn(gameState);
-    if (!nextActor) return;
+    if (!nextActor) {
+      viewerState.turnTransitioning = false;
+      return;
+    }
 
-    pushGameStateToRoom();
+    var pendingRoundEv = gameState.pendingRoundEvent || null;
+    gameState.pendingRoundEvent = null;
+
+    var hasRoom = Boolean(Mp && Mp.getSession().roomCode);
+    var syncPromise = pushGameStateToRoom();
+
+    if (pendingRoundEv) {
+      if (Mp && Mp.broadcastRoundEvent) {
+        Mp.broadcastRoundEvent(pendingRoundEv);
+      } else {
+        handleIncomingRoundEvent(pendingRoundEv);
+      }
+      emitActionFeed(
+        nextActor,
+        pendingRoundEv.icon || 'lottery',
+        pendingRoundEv.subtitle || pendingRoundEv.title
+      );
+    }
 
     var mode = Mp ? Mp.getRoomMode() : 'local';
     if (nextActor.isAI) {
+      viewerState.turnTransitioning = false;
       syncAndRender();
+      if (gameState.lastBotLifeTwist && gameState.lastBotLifeTwist.card) {
+        emitActionFeed(
+          nextActor,
+          gameState.lastBotLifeTwist.card.icon,
+          gameState.lastBotLifeTwist.feedText
+        );
+        gameState.lastBotLifeTwist = null;
+      }
       LifeGrind.UI.showToast('ส่งไม้ต่อให้ ' + nextActor.name + ' กำลังเดิน...', 'normal', 'clock');
-      if (!Mp || Mp.isHost() || !Mp.getSession().roomCode) {
+      if (!Mp || Mp.isHost() || !hasRoom) {
         botTurnTimer = setTimeout(function () {
           executeBotTurn(nextActor);
         }, 280);
@@ -257,10 +376,22 @@
     }
 
     if (mode === 'local' && nextActor.isLocalControlled && nextActor.id !== prevViewerId) {
+      viewerState.turnTransitioning = false;
       viewerState.awaitingHandoff = true;
       syncAndRender();
       LifeGrind.UI.renderTurnHandoffModal(prevActorName, nextActor);
       return;
+    }
+
+    var unlockAfterSync = function () {
+      viewerState.turnTransitioning = false;
+      syncAndRender();
+    };
+
+    if (hasRoom && mode === 'firebase' && syncPromise && typeof syncPromise.then === 'function') {
+      syncPromise.then(unlockAfterSync, unlockAfterSync);
+    } else {
+      viewerState.turnTransitioning = false;
     }
 
     if (nextActor.id === viewerState.myPlayerId || nextActor.isLocalControlled) {
@@ -272,7 +403,10 @@
       if (sndTurn && sndTurn.playTurnAlert) sndTurn.playTurnAlert();
       LifeGrind.UI.showToast('ถึงเทิร์นของคุณ (' + nextActor.name + ') แล้ว!', 'success', 'sunrise');
       notifyTurnCardDraw(nextActor);
-      maybeDrawMorningEvent(nextActor);
+      var openedTwistTurn = maybeOpenLifeTwistModal();
+      if (!openedTwistTurn) {
+        maybeDrawMorningEvent(nextActor);
+      }
     } else {
       viewerState.wasMyTurn = false;
       syncAndRender();
@@ -330,71 +464,108 @@
     }
   }
 
-  function handleEndDay(alreadyAtDorm, isPassOut, preWeeklyNotes, alreadyHospitalized) {
-    if (!gameState || gameState.gameOver) return;
+  function handleEndDay(alreadyAtDorm, isPassOut, preWeeklyNotes, alreadyHospitalized, isCutoff) {
+    if (!gameState || gameState.gameOver || viewerState.turnTransitioning) return;
     if (LifeGrind.UI.isAnimatingMove && LifeGrind.UI.isAnimatingMove()) return;
     var ctx = getViewerContext();
-    if (!ctx.isMyTurn && !alreadyAtDorm) {
+    var active = LifeGrind.State.getActivePlayer(gameState);
+    if (!active) return;
+
+    var autoCutoffOrZero =
+      Boolean(isCutoff) ||
+      Boolean(isPassOut) ||
+      Boolean(alreadyHospitalized) ||
+      (active.currentMinutes || 0) >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES ||
+      (active.energy || 0) <= 0;
+
+    if (!ctx.isMyTurn && !alreadyAtDorm && !autoCutoffOrZero) {
       ensureMyTurn(false);
       return;
     }
 
-    var active = LifeGrind.State.getActivePlayer(gameState);
-    if (!active) return;
     var prevViewerId = ctx.viewerPlayerId;
+    viewerState.turnTransitioning = true;
 
     if (openModalTimer) clearTimeout(openModalTimer);
     LifeGrind.UI.closeLocationModal();
+    LifeGrind.UI.closeModal('modal-backpack');
+    LifeGrind.UI.closeModal('modal-cards');
+    LifeGrind.UI.closeModal('modal-card-target');
+    syncAndRender();
 
     function finishTurnSettlement() {
       var State = LifeGrind.State;
       var extraNotes = (preWeeklyNotes || []).slice();
-      var passOutFlag = Boolean(isPassOut);
+      var cutoffFlag =
+        Boolean(isCutoff) || (active.currentMinutes || 0) >= State.CONSTANTS.TURN_CUTOFF_MINUTES;
+      var passOutFlag = Boolean(isPassOut || cutoffFlag || (active.energy || 0) <= 0);
 
       if (!passOutFlag && !alreadyAtDorm && active.location !== 'dorm') {
-        var homeRes = State.moveActor(active, 'dorm', gameState);
+        var homeRes = State.moveActor(active, 'dorm', gameState, { isEndDayWalk: true });
         if (homeRes.weeklyNotes && homeRes.weeklyNotes.length) {
           extraNotes = extraNotes.concat(homeRes.weeklyNotes);
         }
-        if (homeRes.passedOut) passOutFlag = true;
+        if (homeRes.hitCutoff) cutoffFlag = true;
+        if (homeRes.passedOut || homeRes.hitCutoff) passOutFlag = true;
       }
 
       var playerEnd = State.resolveActorDayEnd(
         active,
-        { isPassOut: passOutFlag, weeklyNotes: extraNotes },
+        { isPassOut: passOutFlag, isCutoff: cutoffFlag, weeklyNotes: extraNotes },
         gameState
       );
 
-      if (passOutFlag || alreadyHospitalized) {
+      if (passOutFlag || cutoffFlag || alreadyHospitalized) {
         LifeGrind.Audio.playAlert();
       } else {
         LifeGrind.Audio.playClick();
       }
 
-      if (checkAndShowGameOver()) return;
-
-      if (alreadyHospitalized) {
-        LifeGrind.UI.renderHospitalBurnoutModal(gameState);
-        return;
-      }
-      if (passOutFlag) {
-        LifeGrind.UI.renderPassOutModal(gameState);
+      if (checkAndShowGameOver()) {
+        viewerState.turnTransitioning = false;
+        syncAndRender();
         return;
       }
 
-      var msg =
-        playerEnd && playerEnd.notes && playerEnd.notes.length
-          ? active.name + ' จบเทิร์น: ' + playerEnd.notes[playerEnd.notes.length - 1]
-          : active.name + ' เข้านอนจบเทิร์นแล้ว!';
-      LifeGrind.UI.showToast(msg, 'success', 'moon');
-      emitActionFeed(active, 'moon', active.name + ' เข้านอนจบวัน/จบเทิร์น');
+      if (cutoffFlag) {
+        LifeGrind.UI.showToast('ตี 5 แล้ว! ฝืนไม่ไหว สลบกลับหอพักอัตโนมัติ', 'error', 'moon');
+        emitActionFeed(active, 'moon', active.name + ' ฝืนจนตี 5! สลบกลับหอพักอัตโนมัติ');
+      } else if (alreadyHospitalized) {
+        LifeGrind.UI.showToast(
+          active.name + ' น็อกเข้าโรงพยาบาล! ส่งเทิร์นให้เพื่อนคนถัดไปทันที',
+          'error',
+          'hospital'
+        );
+        emitActionFeed(active, 'hospital', active.name + ' โหมงานหนักเข้าโรงพยาบาล!');
+      } else if (passOutFlag) {
+        LifeGrind.UI.showToast(
+          active.name + ' พลังงานหมด 0%! วูบหลับกลับหอพักอัตโนมัติ',
+          'error',
+          'energy'
+        );
+        emitActionFeed(active, 'energy', active.name + ' พลังงานหมด วูบหลับกลับหอพัก!');
+      } else {
+        var msg =
+          playerEnd && playerEnd.notes && playerEnd.notes.length
+            ? active.name + ' จบเทิร์น: ' + playerEnd.notes[playerEnd.notes.length - 1]
+            : active.name + ' เข้านอนจบเทิร์นแล้ว!';
+        LifeGrind.UI.showToast(msg, 'success', 'moon');
+        emitActionFeed(active, 'moon', active.name + ' เข้านอนจบวัน/จบเทิร์น');
+      }
+
+      if (playerEnd && playerEnd.statusChanges) {
+        emitStatusChangeFeeds(active, playerEnd.statusChanges);
+      }
       finishTurnAdvance(active.name, prevViewerId);
     }
 
     var needsWalkHome =
       !isPassOut &&
+      !isCutoff &&
       !alreadyHospitalized &&
       !alreadyAtDorm &&
+      (active.currentMinutes || 0) < LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES &&
+      (active.energy || 0) > 0 &&
       active.location !== 'dorm';
 
     if (needsWalkHome) {
@@ -409,7 +580,10 @@
       }
       LifeGrind.UI.animateActorAlongRoad(active, curLoc, 'dorm', gameState, {
         onComplete: function () {
-          if (!gameState || gameState.gameOver) return;
+          if (!gameState || gameState.gameOver) {
+            viewerState.turnTransitioning = false;
+            return;
+          }
           finishTurnSettlement();
         }
       });
@@ -481,6 +655,18 @@
       return {
         icon: (it && it.icon) || 'mall',
         text: name + ' ซื้อ ' + (it ? it.name : 'ไอเทม')
+      };
+    }
+    if (actionType === 'buy_clothes') {
+      return {
+        icon: 'suit',
+        text: name + ' ซื้อเสื้อผ้าชุดใหม่'
+      };
+    }
+    if (actionType === 'buy_sandals') {
+      return {
+        icon: 'status_sandals',
+        text: name + ' ซื้อรองเท้าแตะคู่ใหม่'
       };
     }
     if (actionType === 'buy_food') {
@@ -602,6 +788,11 @@
       return;
     }
 
+    var roadRoute =
+      LifeGrind.UI && LifeGrind.UI.findRoadPath
+        ? LifeGrind.UI.findRoadPath(prevLoc, locId)
+        : [prevLoc, locId];
+
     if (LifeGrind.Multiplayer && LifeGrind.Multiplayer.getSession().roomCode) {
       LifeGrind.Multiplayer.broadcastMove({
         playerId: active.id,
@@ -615,11 +806,14 @@
       onComplete: function () {
         if (!gameState || gameState.gameOver) return;
         var beforeSnap = captureActorSnapshot(active);
-        var res = LifeGrind.State.moveActor(active, locId, gameState);
+        var res = LifeGrind.State.moveActor(active, locId, gameState, { route: roadRoute });
         if (!res.ok) {
           LifeGrind.Audio.playError();
           LifeGrind.UI.showToast(res.error, 'error');
           syncAndRender();
+          if (res.hitCutoff || res.passedOut || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES || active.energy <= 0) {
+            handleEndDay(true, Boolean(res.passedOut || res.hitCutoff || active.energy <= 0), [], false, Boolean(res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES));
+          }
           return;
         }
 
@@ -634,7 +828,12 @@
         LifeGrind.UI.showToast(res.message, 'normal', toastIcon);
         emitActionFeed(active, toastIcon, active.name + ' เดินไปที่ ' + locInfo.name);
 
-        if (active.energy <= 20 && !res.passedOut) {
+        var moveHitCutoff = Boolean(
+          res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+        );
+        var movePassedOut = Boolean(res.passedOut || moveHitCutoff || active.energy <= 0);
+
+        if (active.energy <= 20 && !movePassedOut) {
           LifeGrind.UI.showToast(
             'พลังงานเหลือ ' + active.energy + '%! รีบกลับหอเข้านอนจบเทิร์นก่อนวูบหลับ',
             'error',
@@ -642,8 +841,8 @@
           );
         }
 
-        if (res.passedOut) {
-          handleEndDay(true, true, res.weeklyNotes, false);
+        if (movePassedOut) {
+          handleEndDay(true, true, res.weeklyNotes, false, moveHitCutoff);
         } else {
           var arrStat = LifeGrind.State.getLocationStatus(locId, active.currentMinutes, active.dayOfWeek);
           if (!arrStat.open) {
@@ -683,6 +882,15 @@
       LifeGrind.UI.setNpcSpeech(curLocId, 'error', res.error);
       syncAndRender();
       LifeGrind.UI.showToast(res.error, 'error');
+      if (res.hitCutoff || res.passedOut || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES || active.energy <= 0) {
+        handleEndDay(
+          true,
+          Boolean(res.passedOut || res.hitCutoff || active.energy <= 0),
+          [],
+          false,
+          Boolean(res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES)
+        );
+      }
       return;
     }
 
@@ -695,6 +903,8 @@
       actionType === 'work' ||
       actionType === 'work_parttime' ||
       actionType === 'buy_item' ||
+      actionType === 'buy_clothes' ||
+      actionType === 'buy_sandals' ||
       actionType === 'buy_food' ||
       actionType === 'buy_consumable' ||
       actionType === 'buy_action_card' ||
@@ -717,6 +927,7 @@
     pushGameStateToRoom();
     var actFeedSpec = buildActionFeedSpec(active, actionType, payload, res);
     emitActionFeed(active, actFeedSpec.icon, actFeedSpec.text);
+    if (res.statusChanges) emitStatusChangeFeeds(active, res.statusChanges);
 
     var extraPopups = [];
     if (res.garnished > 0) {
@@ -766,8 +977,19 @@
       );
     }
 
-    if (res.hospitalized || res.passedOut) {
-      handleEndDay(true, Boolean(res.passedOut), res.weeklyNotes, Boolean(res.hospitalized));
+    var actHitCutoff = Boolean(
+      res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+    );
+    var actPassedOut = Boolean(res.passedOut || actHitCutoff || active.energy <= 0);
+
+    if (res.hospitalized || actPassedOut) {
+      handleEndDay(
+        true,
+        Boolean(actPassedOut),
+        res.weeklyNotes,
+        Boolean(res.hospitalized),
+        actHitCutoff
+      );
       return;
     }
 
@@ -810,7 +1032,11 @@
         var cloned = JSON.parse(JSON.stringify(room.gameState));
         gameState = LifeGrind.State.hydrateGameState(cloned);
         gameState.started = true;
+        if (room.currentTime) {
+          gameState.syncedClock = room.currentTime;
+        }
         viewerState.lastSeenStateVersion = incomingVer;
+        viewerState.turnTransitioning = false;
 
         LifeGrind.UI.closeModal('modal-lobby');
         LifeGrind.UI.closeModal('modal-summary');
@@ -824,11 +1050,15 @@
           viewerState.lastHumanViewerId = active.id;
         }
         var prevMyTurn = viewerState.wasMyTurn;
-        var nowMyTurn = getViewerContext().isMyTurn;
+        var ctxNow = getViewerContext();
+        var nowMyTurn = ctxNow.isMyTurn;
         viewerState.wasMyTurn = nowMyTurn;
 
         if (!nowMyTurn) {
           LifeGrind.UI.closeLocationModal();
+        }
+        if (!ctxNow.pendingLifeTwist) {
+          LifeGrind.UI.closeModal('modal-life-twist');
         }
 
         syncAndRender();
@@ -845,6 +1075,8 @@
           botTurnTimer = setTimeout(function () {
             executeBotTurn(active);
           }, 260);
+        } else {
+          maybeOpenLifeTwistModal();
         }
       }
     }
@@ -928,13 +1160,54 @@
     }
   }
 
+  function handleTimeUpdate(clockData) {
+    if (!gameState || !gameState.started || !clockData) return;
+    gameState.syncedClock = clockData;
+    var effectiveMins =
+      typeof clockData.rawMinutes === 'number'
+        ? clockData.rawMinutes
+        : clockData.timeMinutes;
+    if (typeof effectiveMins === 'number') {
+      gameState.currentMinutes = effectiveMins;
+    }
+    if (typeof clockData.dayOfWeek === 'number') {
+      gameState.dayOfWeek = clockData.dayOfWeek;
+    }
+    if (typeof clockData.week === 'number') {
+      gameState.week = clockData.week;
+    }
+    if (clockData.activePlayerId) {
+      var actPl = LifeGrind.State.getPlayerById(gameState, clockData.activePlayerId);
+      if (actPl) {
+        if (typeof effectiveMins === 'number') actPl.currentMinutes = effectiveMins;
+        if (typeof clockData.dayOfWeek === 'number') actPl.dayOfWeek = clockData.dayOfWeek;
+        if (typeof clockData.week === 'number') actPl.week = clockData.week;
+      }
+    }
+    syncAndRender();
+  }
+
+  function handleIncomingRoundEvent(ev) {
+    if (!ev) return;
+    var snd = getSound();
+    if (snd) {
+      if (ev.sound === 'alert' && snd.playAlert) snd.playAlert();
+      else if (snd.playVictory) snd.playVictory();
+    }
+    if (LifeGrind.UI && LifeGrind.UI.showRoundEventModal) {
+      LifeGrind.UI.showRoundEventModal(ev);
+    }
+  }
+
   function bindMultiplayer() {
     if (!LifeGrind.Multiplayer) return;
     LifeGrind.Multiplayer.subscribe(
       handleRoomUpdate,
       handleRemoteMove,
       handleIncomingCardEvent,
-      handleFeedUpdate
+      handleFeedUpdate,
+      handleTimeUpdate,
+      handleIncomingRoundEvent
     );
   }
 
@@ -1007,6 +1280,7 @@
 
     viewerState.botRunning = false;
     viewerState.awaitingHandoff = false;
+    viewerState.turnTransitioning = false;
     viewerState.lastSeenStateVersion = 0;
     if (LifeGrind.UI.resetLiveActionFeed) LifeGrind.UI.resetLiveActionFeed();
 
@@ -1201,12 +1475,63 @@
         var sndHandoff = getSound();
         if (sndHandoff && sndHandoff.playTurnAlert) sndHandoff.playTurnAlert();
         LifeGrind.UI.closeModal('modal-turn-handoff');
+        if (LifeGrind.Multiplayer && LifeGrind.Multiplayer.syncRoomTime) {
+          LifeGrind.Multiplayer.syncRoomTime(gameState);
+        }
         syncAndRender();
         if (active) {
           LifeGrind.UI.showToast('เริ่มเทิร์นของ "' + active.name + '"!', 'success', 'sunrise');
           notifyTurnCardDraw(active);
-          maybeDrawMorningEvent(active);
+          var openedTwistHandoff = maybeOpenLifeTwistModal();
+          if (!openedTwistHandoff) {
+            maybeDrawMorningEvent(active);
+          }
         }
+      });
+    }
+
+    var flipTwistBtn = document.getElementById('btn-flip-life-twist');
+    if (flipTwistBtn) {
+      flipTwistBtn.addEventListener('click', function () {
+        if (!gameState || !gameState.started || gameState.gameOver || flipTwistBtn.disabled) return;
+        var active = LifeGrind.State.getActivePlayer(gameState);
+        if (!active || !LifeGrind.State.hasPendingLifeTwistFor(gameState, active.id)) return;
+
+        flipTwistBtn.disabled = true;
+        var beforeSnap = captureActorSnapshot(active);
+        var res = LifeGrind.State.applyLifeTwistCard(gameState, active);
+        if (!res || !res.ok) {
+          flipTwistBtn.disabled = false;
+          return;
+        }
+
+        var sndTwist = getSound();
+        if (sndTwist) {
+          if (res.isLucky) sndTwist.playSuccess();
+          else sndTwist.playError();
+        }
+
+        LifeGrind.UI.revealLifeTwistModal(res);
+        emitActionFeed(active, res.card.icon, res.feedText);
+        if (res.statusChanges) emitStatusChangeFeeds(active, res.statusChanges);
+        LifeGrind.UI.showToast(res.feedText, res.isLucky ? 'success' : 'error', res.card.icon);
+
+        syncAndRender();
+        pushGameStateToRoom();
+
+        if (LifeGrind.UI.spawnStatDiffPopups) {
+          LifeGrind.UI.spawnStatDiffPopups(beforeSnap, captureActorSnapshot(active), [], 'hud');
+        }
+        checkAndShowGameOver();
+      });
+    }
+
+    var acceptTwistBtn = document.getElementById('btn-accept-life-twist');
+    if (acceptTwistBtn) {
+      acceptTwistBtn.addEventListener('click', function () {
+        LifeGrind.Audio.playClick();
+        LifeGrind.UI.closeModal('modal-life-twist');
+        syncAndRender();
       });
     }
 
@@ -1261,8 +1586,12 @@
     if (cardsBtn) {
       cardsBtn.addEventListener('click', function () {
         if (!gameState || !gameState.started || gameState.gameOver || viewerState.awaitingHandoff) return;
-        LifeGrind.Audio.playClick();
         var ctx = getViewerContext();
+        if (ctx.pendingLifeTwist) {
+          ensureMyTurn(false);
+          return;
+        }
+        LifeGrind.Audio.playClick();
         var vp = LifeGrind.State.getPlayerById(gameState, ctx.viewerPlayerId);
         LifeGrind.UI.renderCardsModal(gameState, vp, ctx.isMyTurn && !viewerState.awaitingHandoff);
       });
@@ -1272,8 +1601,22 @@
     if (savingsBtn) {
       savingsBtn.addEventListener('click', function () {
         if (!gameState || !gameState.started) return;
-        LifeGrind.Audio.playClick();
         var ctx = getViewerContext();
+        var vp = LifeGrind.State.getPlayerById(gameState, ctx.viewerPlayerId);
+        if (
+          vp &&
+          ((vp.cardEffects && vp.cardEffects.blockSavingsSpyThisTurn) ||
+            LifeGrind.State.hasStatus(vp, 'no_internet'))
+        ) {
+          LifeGrind.Audio.playError();
+          LifeGrind.UI.showToast(
+            'มือถือพัง/เน็ตหมด! กดส่องเงินเก็บเพื่อนไม่ได้ในเทิร์นนี้',
+            'error',
+            'status_phone'
+          );
+          return;
+        }
+        LifeGrind.Audio.playClick();
         LifeGrind.UI.renderSavingsModal(gameState, ctx.viewerPlayerId, true);
       });
     }
@@ -1435,6 +1778,20 @@
         if (!bpRes.ok) {
           LifeGrind.Audio.playError();
           LifeGrind.UI.showToast(bpRes.error, 'error');
+          if (
+            bpRes.hitCutoff ||
+            bpRes.passedOut ||
+            activeBp.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES ||
+            activeBp.energy <= 0
+          ) {
+            handleEndDay(
+              true,
+              Boolean(bpRes.passedOut || bpRes.hitCutoff || activeBp.energy <= 0),
+              [],
+              false,
+              Boolean(bpRes.hitCutoff || activeBp.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES)
+            );
+          }
           return;
         }
         playOutcomeSound(bpRes.sound);
@@ -1443,11 +1800,26 @@
         pushGameStateToRoom();
         var bpFeedSpec = buildActionFeedSpec(activeBp, bpAction, bpPayload, bpRes);
         emitActionFeed(activeBp, bpFeedSpec.icon, bpFeedSpec.text);
+        if (bpRes.statusChanges) emitStatusChangeFeeds(activeBp, bpRes.statusChanges);
         LifeGrind.UI.showToast(bpRes.message, 'success');
         if (LifeGrind.UI.spawnStatDiffPopups) {
           LifeGrind.UI.spawnStatDiffPopups(bpBefore, captureActorSnapshot(activeBp), [], 'hud');
         }
+        var bpHitCutoff = Boolean(
+          bpRes.hitCutoff || activeBp.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+        );
+        if (bpHitCutoff || bpRes.passedOut || activeBp.energy <= 0) {
+          handleEndDay(true, Boolean(bpRes.passedOut || bpHitCutoff), bpRes.weeklyNotes, false, bpHitCutoff);
+          return;
+        }
         checkAndShowGameOver();
+        return;
+      }
+
+      var statusBadgeBtn = e.target.closest('[data-status-info-id]');
+      if (statusBadgeBtn) {
+        LifeGrind.Audio.playClick();
+        LifeGrind.UI.renderStatusInfoModal(statusBadgeBtn.getAttribute('data-status-info-id'));
         return;
       }
 
@@ -1518,6 +1890,7 @@
         }
         LifeGrind.UI.closeModal('modal-goals');
         LifeGrind.UI.closeModal('modal-savings');
+        LifeGrind.UI.closeModal('modal-status-info');
         LifeGrind.UI.closeModal('modal-backpack');
         LifeGrind.UI.closeModal('modal-cards');
         LifeGrind.UI.closeModal('modal-card-target');

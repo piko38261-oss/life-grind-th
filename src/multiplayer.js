@@ -52,12 +52,16 @@
     onRoomUpdate: null,
     onRemoteMove: null,
     onCardEvent: null,
-    onFeedUpdate: null
+    onFeedUpdate: null,
+    onTimeUpdate: null,
+    onRoundEvent: null
   };
   var lastSeenMoveSeq = 0;
   var lastSeenCardEventId = null;
+  var lastSeenRoundEventId = null;
   var seenFeedIds = {};
   var localFallbackFeed = [];
+  var localFallbackTime = null;
   var MAX_FEED_ITEMS = 15;
 
   function isFirebaseConfigured() {
@@ -195,6 +199,10 @@
             handleIncomingCardEvent(d.cardEvent);
           } else if (d.type === 'feed_event' && d.feedEntry) {
             handleIncomingFeedEntry(d.feedEntry);
+          } else if (d.type === 'time_update' && d.currentTime) {
+            handleIncomingTime(d.currentTime);
+          } else if (d.type === 'round_event' && d.roundEvent) {
+            handleIncomingRoundEvent(d.roundEvent);
           }
         };
       } catch (e) {
@@ -290,12 +298,84 @@
     }
   }
 
+  function buildClockPayload(input) {
+    if (!input) return null;
+    if (typeof input.timeMinutes === 'number' && typeof input.dayOfWeek === 'number') {
+      var rawPassed =
+        typeof input.rawMinutes === 'number'
+          ? Math.round(input.rawMinutes)
+          : Math.round(input.timeMinutes);
+      var normPassed = ((rawPassed % 1440) + 1440) % 1440;
+      var wPassed = Number(input.week) || 1;
+      var dowPassed = Number(input.dayOfWeek) || 1;
+      return sanitizeForFirebase({
+        day: Number(input.day) || (wPassed - 1) * 7 + dowPassed,
+        totalDays: Number(input.totalDays) || (wPassed - 1) * 7 + dowPassed,
+        week: wPassed,
+        dayOfWeek: dowPassed,
+        hour: Math.floor(normPassed / 60),
+        minute: normPassed % 60,
+        timeMinutes: normPassed,
+        rawMinutes: rawPassed,
+        activePlayerId: input.activePlayerId || null,
+        activePlayerName: input.activePlayerName || '',
+        ts: Number(input.ts) || Date.now()
+      });
+    }
+    var gs = input;
+    var active =
+      Array.isArray(gs.players) && gs.players.length > 0
+        ? gs.players[Number(gs.currentPlayerIndex) || 0] || gs.players[0]
+        : null;
+    var rawCandidate =
+      active && active.currentMinutes != null ? active.currentMinutes : gs.currentMinutes;
+    var rawNum =
+      rawCandidate != null && !isNaN(Number(rawCandidate)) ? Math.round(Number(rawCandidate)) : 480;
+    var normMins = ((rawNum % 1440) + 1440) % 1440;
+    var dow = (active && active.dayOfWeek) || gs.dayOfWeek || 1;
+    var wk = (active && active.week) || gs.week || 1;
+    var absDay = (wk - 1) * 7 + dow;
+    return sanitizeForFirebase({
+      day: absDay,
+      totalDays: gs.totalDays || absDay,
+      week: wk,
+      dayOfWeek: dow,
+      hour: Math.floor(normMins / 60),
+      minute: normMins % 60,
+      timeMinutes: normMins,
+      rawMinutes: rawNum,
+      activePlayerId: active ? active.id : null,
+      activePlayerName: active ? active.name : '',
+      ts: Date.now()
+    });
+  }
+
+  function handleIncomingTime(clockData) {
+    if (!clockData || typeof clockData.timeMinutes !== 'number') return;
+    var cleanClock = buildClockPayload(clockData);
+    if (session.roomData) session.roomData.currentTime = cleanClock;
+    else localFallbackTime = cleanClock;
+    if (typeof listeners.onTimeUpdate === 'function') {
+      listeners.onTimeUpdate(cleanClock);
+    }
+  }
+
   function handleIncomingCardEvent(ev) {
     if (!ev || !ev.id) return;
     if (ev.id === lastSeenCardEventId) return;
     lastSeenCardEventId = ev.id;
     if (typeof listeners.onCardEvent === 'function') {
       listeners.onCardEvent(ev);
+    }
+  }
+
+  function handleIncomingRoundEvent(ev) {
+    if (!ev || !ev.id) return;
+    if (ev.id === lastSeenRoundEventId) return;
+    lastSeenRoundEventId = ev.id;
+    if (session.roomData) session.roomData.lastRoundEvent = ev;
+    if (typeof listeners.onRoundEvent === 'function') {
+      listeners.onRoundEvent(ev);
     }
   }
 
@@ -317,6 +397,12 @@
     }
     if (room.lastCardEvent) {
       handleIncomingCardEvent(room.lastCardEvent);
+    }
+    if (room.lastRoundEvent) {
+      handleIncomingRoundEvent(room.lastRoundEvent);
+    }
+    if (room.currentTime) {
+      handleIncomingTime(room.currentTime);
     }
     if (typeof listeners.onFeedUpdate === 'function') {
       listeners.onFeedUpdate(room.actionFeed);
@@ -411,13 +497,17 @@
         gameState: null,
         lastMoveEvent: null,
         lastCardEvent: null,
-        actionFeed: []
+        lastRoundEvent: null,
+        actionFeed: [],
+        currentTime: null
       };
 
       lastSeenMoveSeq = 0;
       lastSeenCardEventId = null;
+      lastSeenRoundEventId = null;
       seenFeedIds = {};
       localFallbackFeed = [];
+      localFallbackTime = null;
       session.roomCode = code;
       session.myPlayerId = myId;
       session.isHost = true;
@@ -547,6 +637,7 @@
 
           lastSeenMoveSeq = 0;
           lastSeenCardEventId = null;
+          lastSeenRoundEventId = null;
           seenFeedIds = {};
           localFallbackFeed = [];
           session.roomCode = code;
@@ -704,10 +795,14 @@
     room.gameState = sanitizeForFirebase(initialGameState);
     room.lastMoveEvent = null;
     room.lastCardEvent = null;
+    room.lastRoundEvent = null;
     room.actionFeed = [];
+    room.currentTime = buildClockPayload(initialGameState);
     lastSeenCardEventId = null;
+    lastSeenRoundEventId = null;
     seenFeedIds = {};
     localFallbackFeed = [];
+    localFallbackTime = room.currentTime;
     return persistRoom(room).then(function (saved) {
       return { ok: true, room: saved };
     });
@@ -792,6 +887,49 @@
     });
   }
 
+  function broadcastRoundEvent(roundEvPayload) {
+    if (!roundEvPayload) return Promise.resolve(null);
+    var evId =
+      roundEvPayload.id ||
+      're_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    var ev = sanitizeForFirebase(
+      Object.assign({}, roundEvPayload, {
+        id: evId,
+        senderId: session.myPlayerId || 'local',
+        ts: Number(roundEvPayload.ts) || Date.now()
+      })
+    );
+
+    handleIncomingRoundEvent(ev);
+
+    if (!session.roomCode || !session.roomData) {
+      return Promise.resolve(ev);
+    }
+
+    session.roomData.lastRoundEvent = ev;
+    if (session.mode === 'local') {
+      writeLocalRoom(session.roomCode, session.roomData);
+      if (channel) {
+        try {
+          channel.postMessage({ type: 'round_event', roomCode: session.roomCode, roundEvent: ev });
+        } catch (e) {
+          // Ignore postMessage failure
+        }
+      }
+      return Promise.resolve(ev);
+    }
+
+    return ensureFirebase().then(function (ctx) {
+      return ctx.api
+        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+          lastRoundEvent: ev
+        })
+        .then(function () {
+          return ev;
+        });
+    });
+  }
+
   function pushActionFeed(entryPayload) {
     if (!entryPayload || !entryPayload.text) return Promise.resolve(null);
     var entry = sanitizeForFirebase({
@@ -845,16 +983,61 @@
     return localFallbackFeed;
   }
 
+  function syncRoomTime(clockOrGameState) {
+    var clockSnap = buildClockPayload(clockOrGameState);
+    if (!clockSnap) return Promise.resolve(null);
+
+    handleIncomingTime(clockSnap);
+
+    if (!session.roomCode || !session.roomData) {
+      return Promise.resolve(clockSnap);
+    }
+
+    session.roomData.currentTime = clockSnap;
+    if (session.mode === 'local') {
+      writeLocalRoom(session.roomCode, session.roomData);
+      if (channel) {
+        try {
+          channel.postMessage({ type: 'time_update', roomCode: session.roomCode, currentTime: clockSnap });
+        } catch (e) {
+          // Ignore postMessage failure
+        }
+      }
+      return Promise.resolve(clockSnap);
+    }
+
+    return ensureFirebase().then(function (ctx) {
+      return ctx.api
+        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+          currentTime: clockSnap
+        })
+        .then(function () {
+          return clockSnap;
+        });
+    });
+  }
+
+  function getRoomTime() {
+    if (session.roomData && session.roomData.currentTime) {
+      return session.roomData.currentTime;
+    }
+    return localFallbackTime;
+  }
+
   function syncGameState(gameState) {
     if (!session.roomCode || !session.roomData || !gameState) return Promise.resolve();
     var nextVer = (session.roomData.stateVersion || 1) + 1;
     gameState.stateVersion = nextVer;
     var cleanGs = sanitizeForFirebase(gameState);
     var nextStatus = gameState.gameOver ? 'finished' : 'playing';
+    var clockSnap = buildClockPayload(gameState);
 
     session.roomData.stateVersion = nextVer;
     session.roomData.status = nextStatus;
     session.roomData.gameState = cleanGs;
+    if (clockSnap) {
+      session.roomData.currentTime = clockSnap;
+    }
 
     if (session.mode === 'local') {
       writeLocalRoom(session.roomCode, session.roomData);
@@ -866,7 +1049,8 @@
         .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
           stateVersion: nextVer,
           status: nextStatus,
-          gameState: cleanGs
+          gameState: cleanGs,
+          currentTime: clockSnap
         })
         .then(function () {
           return session.roomData;
@@ -878,8 +1062,10 @@
     teardownSubscription();
     lastSeenMoveSeq = 0;
     lastSeenCardEventId = null;
+    lastSeenRoundEventId = null;
     seenFeedIds = {};
     localFallbackFeed = [];
+    localFallbackTime = null;
     session = {
       roomCode: null,
       myPlayerId: null,
@@ -889,11 +1075,13 @@
     };
   }
 
-  function subscribe(onRoomUpdate, onRemoteMove, onCardEvent, onFeedUpdate) {
+  function subscribe(onRoomUpdate, onRemoteMove, onCardEvent, onFeedUpdate, onTimeUpdate, onRoundEvent) {
     listeners.onRoomUpdate = onRoomUpdate || null;
     listeners.onRemoteMove = onRemoteMove || null;
     listeners.onCardEvent = onCardEvent || null;
     listeners.onFeedUpdate = onFeedUpdate || null;
+    listeners.onTimeUpdate = onTimeUpdate || null;
+    listeners.onRoundEvent = onRoundEvent || null;
   }
 
   function getSession() {
@@ -934,8 +1122,11 @@
     startGame: startGame,
     broadcastMove: broadcastMove,
     broadcastCardEvent: broadcastCardEvent,
+    broadcastRoundEvent: broadcastRoundEvent,
     pushActionFeed: pushActionFeed,
     getActionFeed: getActionFeed,
+    syncRoomTime: syncRoomTime,
+    getRoomTime: getRoomTime,
     syncGameState: syncGameState,
     leaveRoom: leaveRoom,
     subscribe: subscribe

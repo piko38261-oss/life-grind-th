@@ -449,14 +449,14 @@
 
     // กลับหอพักก่อนเข้านอน (ถ้ายังไม่วูบ)
     if (!tracker.passedOut && ai.location !== 'dorm') {
-      var homeRes = State.moveActor(ai, 'dorm');
+      var homeRes = State.moveActor(ai, 'dorm', gameState, { isEndDayWalk: true });
       if (tracker.route[tracker.route.length - 1] !== 'dorm') {
         tracker.route.push('dorm');
       }
       if (homeRes.weeklyNotes && homeRes.weeklyNotes.length) {
         tracker.weeklyNotes = tracker.weeklyNotes.concat(homeRes.weeklyNotes);
       }
-      if (homeRes.passedOut) {
+      if (homeRes.passedOut || homeRes.hitCutoff) {
         tracker.passedOut = true;
       } else if (homeRes.dormLocked) {
         logs.push('กลับหอหลังเที่ยงคืน! ป้าสมรบ่นหน้าหอ (+30 น., ความสุข -5%)');

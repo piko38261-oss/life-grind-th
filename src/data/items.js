@@ -108,12 +108,12 @@
       marketSlot: 'morning_all',
       name: 'ข้าวกล่องเซเว่นตุนหอ (1 ชุด)',
       icon: 'lunchbox',
-      durationMinutes: 20,
+      durationMinutes: 30,
       price: 180,
       foodGain: 0,
       happyGain: 0,
       stockGain: 1,
-      description: 'ซื้อไว 20 นาที (06:00-02:00 น.) เก็บใส่ตู้เย็นหอพัก กันหิวตอนดึก!'
+      description: 'ใช้เวลา 30 นาที (06:00-02:00 น.) เก็บใส่ตู้เย็นหอพัก กันหิวตอนดึก!'
     },
     {
       id: 'food_night_skewers',
@@ -199,7 +199,7 @@
       name: 'ยาดมสมุนไพร (1 หลอด)',
       icon: 'inhaler',
       price: 150,
-      durationMinutes: 15,
+      durationMinutes: 30,
       energyGain: 25,
       healthGain: 12,
       happyGain: 10,
@@ -210,7 +210,7 @@
       name: 'กาแฟกระป๋องสุดเข้ม',
       icon: 'coffee_can',
       price: 85,
-      durationMinutes: 15,
+      durationMinutes: 30,
       energyGain: 30,
       healthGain: 0,
       happyGain: 3,
@@ -229,7 +229,7 @@
       name: 'การ์ดเสกฝนตกรถติด',
       icon: 'card_rain',
       price: 450,
-      durationMinutes: 20,
+      durationMinutes: 30,
       effectText: 'สาปผู้เล่นคิวถัดไปให้เจอพายุรถติดในรอบหน้า เสียเวลา 2 ชม. & ทำงานน้อยลง',
       description: 'สายป่วนตัวตึง! ใช้จากกระเป๋าเมื่อไหร่ คู่แข่งโดนฝนเทรถติดยับในจบวันถัดไป'
     },
@@ -238,7 +238,7 @@
       name: 'การ์ดขยันคูณสองเงินเดือน',
       icon: 'card_double',
       price: 650,
-      durationMinutes: 20,
+      durationMinutes: 30,
       effectText: 'เพิ่มค่าจ้างเข้ากะทำงาน x2 เท่า ตลอดทั้งวันนี้!',
       description: 'สายปั่นห้ามพลาด! กดใช้ก่อนเข้ากะทำงาน รับค่าเหนื่อยคูณ 2 เต็มวัน'
     },
@@ -247,7 +247,7 @@
       name: 'การ์ดเลขเด็ดเจ้าแม่',
       icon: 'card_lucky',
       price: 350,
-      durationMinutes: 20,
+      durationMinutes: 30,
       effectText: 'เปิดลุ้นเงินรางวัลทันที ฿300 - ฿1,800 (ไม่จำกัดรอบสัปดาห์) + สุข +8%',
       description: 'ยันต์เลขเด็ดฉบับพกพา กดเปิดใช้เมื่อไหร่รับลุ้นโชคเงินสดเข้ากระเป๋าทันที'
     }
@@ -310,7 +310,7 @@
     name: 'อาหารสัตว์เลี้ยงพรีเมียม',
     icon: 'pet_food',
     price: 240,
-    durationMinutes: 20,
+    durationMinutes: 30,
     happyGain: 14,
     healthGain: 5,
     description: 'ซื้อป้อนสัตว์เลี้ยงคู่ใจที่หอ เพิ่มความสุขทันที +14% และสุขภาพ +5%'

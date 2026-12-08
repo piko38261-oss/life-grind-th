@@ -6,12 +6,13 @@
   var CONSTANTS = {
     OPEN_24H_TEST_MODE: false,
     MINUTES_PER_DAY: 1440,
-    WAKE_UP_MINUTES: 420, // 07:00 น.
+    WAKE_UP_MINUTES: 480, // 08:00 น.
+    TURN_CUTOFF_MINUTES: 1740, // 05:00 น. ของวันถัดไป (29:00 ภายในระบบ)
     PASS_OUT_WAKE_MINUTES: 660, // 11:00 น.
     LATE_NIGHT_END_MINUTES: 300, // 00:00 - 04:59 น. (พลังงานลด 2 เท่า)
     NORMAL_TRAVEL_MIN: 30,
     RUSH_TRAVEL_MIN: 75, // 1 ชม. 15 นาที
-    MOTO_TRAVEL_MIN: 20, // มุดรถติดตลอดทาง
+    MOTO_TRAVEL_MIN: 30, // มุดรถติดตลอดทาง (ขั้นต่ำ 30 นาที)
     DORM_LOCK_EXTRA_MIN: 30,
     DORM_LOCK_HAPPY_PENALTY: 5,
     PASS_OUT_TAXI_FEE: 150,
@@ -222,13 +223,19 @@
       doublePayActive: false,
       rainCursePending: false,
       cards: [],
+      statuses: [],
+      ateFoodToday: false,
+      workedToday: false,
       turnsTaken: 0,
       cardEffects: {
         freeTravelThisTurn: false,
         doubleNextWorkOrStudy: false,
         doubleTravelEnergyNextTurn: false,
         doubleTravelEnergyActive: false,
-        nextTurnEnergyPenalty: 0
+        nextTurnEnergyPenalty: 0,
+        brokenSandalsThisTurn: false,
+        blockSavingsSpyThisTurn: false,
+        extraActivityEnergyThisTurn: 0
       },
       activeQuest: null,
       completedQuestIds: [],
@@ -360,6 +367,9 @@
       LifeGrind.Cards && LifeGrind.Cards.drawStartingHand
         ? LifeGrind.Cards.drawStartingHand(2)
         : [];
+    actor.statuses = [];
+    actor.ateFoodToday = false;
+    actor.workedToday = false;
     actor.turnsTaken = 0;
     actor.cardEffects = {
       freeTravelThisTurn: false,
@@ -423,6 +433,7 @@
       currentMinutes: CONSTANTS.WAKE_UP_MINUTES,
       totalDays: 1,
       roundNumber: 1,
+      roundCount: 0,
       started: false,
       gameOver: false,
       winner: null,
@@ -437,6 +448,11 @@
       currentPlayerIndex: 0,
       marketSaleOwnerId: null,
       marketSaleDiscount: 0,
+      foodFestivalDiscount: 0,
+      lastRoundEvent: null,
+      pendingRoundEvent: null,
+      pendingLifeTwist: null,
+      lastBotLifeTwist: null,
       lastTurnDrawResult: null,
       pendingEvent: null,
       lastDayReport: null,
@@ -451,7 +467,10 @@
       doubleNextWorkOrStudy: false,
       doubleTravelEnergyNextTurn: false,
       doubleTravelEnergyActive: false,
-      nextTurnEnergyPenalty: 0
+      nextTurnEnergyPenalty: 0,
+      brokenSandalsThisTurn: false,
+      blockSavingsSpyThisTurn: false,
+      extraActivityEnergyThisTurn: 0
     };
     actor.cardEffects = Object.assign(base, actor.cardEffects || {});
     if (!Array.isArray(actor.cards)) {
@@ -478,11 +497,276 @@
     return { ok: true, full: false, cardId: cid, cardName: cObj.name, card: cObj };
   }
 
-  function getEffectivePrice(basePrice, gameState) {
-    var disc =
+  var STATUS_EFFECTS = [
+    {
+      id: 'starving',
+      name: 'หิวจนจะตายแล้ว',
+      shortName: 'หิวจัด',
+      icon: 'status_starving',
+      tone: 'danger',
+      effectText: 'วันถัดไปพลังงานเริ่มต้นลดลง 25% และทำงานได้เงินลดลง 20%',
+      cureText: 'กินอาหารที่ตลาดโต้รุ่ง, อุ่นข้าวกล่องเสบียง หรือกินหมูกระทะ'
+    },
+    {
+      id: 'torn_clothes',
+      name: 'เสื้อผ้าขาด',
+      shortName: 'เสื้อขาด',
+      icon: 'status_torn',
+      tone: 'danger',
+      effectText: 'สมัครงานใหม่ไม่ได้ และเสียความสุข -6% เมื่อเดินผ่านหรือเข้าห้าง',
+      cureText: 'ซื้อเสื้อผ้าชุดใหม่หรือไอเทม/ของใช้ที่ห้างสรรพสินค้าหรือตลาดโต้รุ่ง'
+    },
+    {
+      id: 'dark_circles',
+      name: 'ขอบตาดำ (อดนอน)',
+      shortName: 'อดนอน',
+      icon: 'status_tired',
+      tone: 'warn',
+      effectText: 'เข้าเรียนที่มหาวิทยาลัยได้ความรู้ (EXP/การศึกษา) ลดลง 40%',
+      cureText: 'เข้านอนพักที่หอพักก่อนเวลา 23:00 น. ในวันถัดไป'
+    },
+    {
+      id: 'back_pain',
+      name: 'ปวดหลังวัยรุ่น',
+      shortName: 'ปวดหลัง',
+      icon: 'status_backpain',
+      tone: 'warn',
+      effectText: 'เดินทางเสียพลังงานเพิ่มขึ้น (+50%) จนกว่าจะได้รับการพักผ่อน',
+      cureText: 'งีบพักที่หอพักป้าสมร หรือใช้ยาดมสมุนไพร'
+    },
+    {
+      id: 'daydreaming',
+      name: 'เหม่อลอย',
+      shortName: 'เหม่อลอย',
+      icon: 'status_daydream',
+      tone: 'danger',
+      effectText: 'ต้องการคนเยียวยาใจ! ทำงานและเรียนประสิทธิภาพลดลง 10%',
+      cureText: 'กินหมูกระทะ, ช้อปปิ้งที่ห้าง หรือใช้ยาดมสมุนไพร/การ์ดยาดม'
+    },
+    {
+      id: 'broken_sandals',
+      name: 'รองเท้าแตะขาด',
+      shortName: 'รองเท้าขาด',
+      icon: 'status_sandals',
+      tone: 'warn',
+      effectText: 'เทิร์นนี้เดินทางเสียเวลาเพิ่ม 2 เท่า!',
+      cureText: 'ซื้อรองเท้าแตะคู่ใหม่ที่ตลาดโต้รุ่งหรือห้างสรรพสินค้า (฿150)'
+    },
+    {
+      id: 'no_internet',
+      name: 'มือถือพัง/เน็ตหมด',
+      shortName: 'เน็ตหมด',
+      icon: 'status_phone',
+      tone: 'danger',
+      effectText: 'ไม่สามารถกดส่องเงินเก็บเพื่อนในเทิร์นนี้ได้',
+      cureText: 'ซ่อมเสร็จอัตโนมัติเมื่อจบเทิร์นนี้'
+    }
+  ];
+
+  var STATUS_EFFECTS_MAP = {};
+  STATUS_EFFECTS.forEach(function (st) {
+    STATUS_EFFECTS_MAP[st.id] = st;
+  });
+
+  var LIFE_TWIST_CARDS = [
+    {
+      id: 'twist_hungry',
+      name: 'หิวมากๆ',
+      isLucky: false,
+      icon: 'status_starving',
+      subtitle:
+        'ท้องร้องสนั่นหอ! ติดสถานะหิวจนจะตายแล้ว (พลังงานลด -25%, ทำงานได้เงินลดลง 20% จนกว่าจะกินข้าว/หมูกระทะ)'
+    },
+    {
+      id: 'twist_torn_clothes',
+      name: 'เสื้อขาด',
+      isLucky: false,
+      icon: 'status_torn',
+      subtitle:
+        'เสื้อเกี่ยวประตูหอขาดวิ่น! ติดสถานะเสื้อผ้าขาด (ความสุข -10%, สมัครงานใหม่ไม่ได้ จนกว่าจะซื้อเสื้อที่ห้างหรือตลาดโต้รุ่ง)'
+    },
+    {
+      id: 'twist_heartbroken',
+      name: 'ต้องการคนมาเยียวยาใจ',
+      isLucky: false,
+      icon: 'status_daydream',
+      subtitle:
+        'ความสุขลดทันที -25% และติดสถานะเหม่อลอย (แก้ได้ด้วยการกินหมูกระทะ, ช้อปปิ้ง หรือใช้ยาดม/การ์ดยาดม)'
+    },
+    {
+      id: 'twist_broken_sandals',
+      name: 'รองเท้าแตะขาด',
+      isLucky: false,
+      icon: 'status_sandals',
+      subtitle:
+        'หูคีบขาดกลางซอย! เทิร์นนี้เดินทางเสียเวลาเพิ่ม 2 เท่า (แก้ได้โดยซื้อรองเท้าใหม่ที่ตลาดโต้รุ่งหรือห้าง)'
+    },
+    {
+      id: 'twist_broken_phone',
+      name: 'มือถือพัง/เน็ตหมด',
+      isLucky: false,
+      icon: 'status_phone',
+      subtitle: 'หน้าจอดับสนิท! เสียเงินค่าซ่อม ฿300 และกดส่องเงินเก็บเพื่อนไม่ได้ในเทิร์นนี้'
+    },
+    {
+      id: 'twist_youth_back_pain',
+      name: 'ปวดหลังวัยรุ่น',
+      isLucky: false,
+      icon: 'status_backpain',
+      subtitle: 'ออฟฟิศซินโดรมถามหา! ทุกกิจกรรมในเทิร์นนี้เสียพลังงานเพิ่ม +10%'
+    },
+    {
+      id: 'twist_found_cash',
+      name: 'เก็บเงินได้ข้างทาง',
+      isLucky: true,
+      icon: 'cash',
+      subtitle: 'การ์ดโชคดี! เจอแบงก์พันหล่นข้างทาง รับเงินสดทันที +฿1,000 และความสุข +15%'
+    },
+    {
+      id: 'twist_super_fit',
+      name: 'ตื่นมาฟิตเปรี๊ยะ',
+      isLucky: true,
+      icon: 'energy',
+      subtitle: 'การ์ดโชคดี! เติมพลังงานเต็ม 100% และเทิร์นนี้เดินทางฟรีไม่เสียพลังงาน'
+    }
+  ];
+
+  var LIFE_TWIST_CARDS_MAP = {};
+  LIFE_TWIST_CARDS.forEach(function (lc) {
+    LIFE_TWIST_CARDS_MAP[lc.id] = lc;
+  });
+
+  function isLifeTwistTurn(turnNumber) {
+    var n = Number(turnNumber) || 0;
+    return n >= 4 && (n - 4) % 3 === 0;
+  }
+
+  function hasPendingLifeTwistFor(gameState, actorId) {
+    return Boolean(
+      gameState &&
+        gameState.pendingLifeTwist &&
+        !gameState.pendingLifeTwist.resolved &&
+        gameState.pendingLifeTwist.actorId === actorId
+    );
+  }
+
+  function applyLifeTwistCard(gameState, actor, cardIdOverride, turnNumOverride) {
+    if (!actor) return { ok: false, error: 'ไม่พบผู้เล่น' };
+    var card =
+      (cardIdOverride && LIFE_TWIST_CARDS_MAP[cardIdOverride]) ||
+      LIFE_TWIST_CARDS[Math.floor(Math.random() * LIFE_TWIST_CARDS.length)];
+    var ce = ensureCardEffects(actor);
+    var changes = [];
+    var turnNum =
+      Number(turnNumOverride) ||
+      (gameState && gameState.pendingLifeTwist && Number(gameState.pendingLifeTwist.turnNumber)) ||
+      (actor.turnsTaken || 0) + 1;
+
+    if (card.id === 'twist_hungry') {
+      addStatus(actor, 'starving', changes);
+      actor.energy = clamp((actor.energy || 100) - 25, 10, 100);
+    } else if (card.id === 'twist_torn_clothes') {
+      addStatus(actor, 'torn_clothes', changes);
+      actor.happiness = clamp((actor.happiness || 55) - 10, 0, 100);
+    } else if (card.id === 'twist_heartbroken') {
+      actor.happiness = clamp((actor.happiness || 55) - 25, 0, 100);
+      addStatus(actor, 'daydreaming', changes);
+    } else if (card.id === 'twist_broken_sandals') {
+      addStatus(actor, 'broken_sandals', changes);
+      ce.brokenSandalsThisTurn = true;
+    } else if (card.id === 'twist_broken_phone') {
+      actor.cash = Math.max(0, (actor.cash || 0) - 300);
+      addStatus(actor, 'no_internet', changes);
+      ce.blockSavingsSpyThisTurn = true;
+    } else if (card.id === 'twist_youth_back_pain') {
+      addStatus(actor, 'back_pain', changes);
+      ce.extraActivityEnergyThisTurn = (ce.extraActivityEnergyThisTurn || 0) + 10;
+    } else if (card.id === 'twist_found_cash') {
+      actor.cash = (actor.cash || 0) + 1000;
+      actor.totalEarned = (actor.totalEarned || 0) + 1000;
+      actor.happiness = clamp((actor.happiness || 55) + 15, 0, 100);
+    } else if (card.id === 'twist_super_fit') {
+      actor.energy = 100;
+      ce.freeTravelThisTurn = true;
+    }
+
+    if (
+      gameState &&
+      gameState.pendingLifeTwist &&
+      gameState.pendingLifeTwist.actorId === actor.id
+    ) {
+      gameState.pendingLifeTwist = null;
+    }
+    if (gameState) {
+      syncGameClockFromActivePlayer(gameState, actor);
+    }
+
+    return {
+      ok: true,
+      card: card,
+      isLucky: Boolean(card.isLucky),
+      sound: card.isLucky ? 'success' : 'error',
+      turnNumber: turnNum,
+      actorId: actor.id,
+      actorName: actor.name,
+      statusChanges: changes,
+      feedText: actor.name + ' เปิดการ์ดรอบ ' + turnNum + " ได้ '" + card.name + "'!",
+      detailText: card.subtitle
+    };
+  }
+
+  function ensureStatuses(actor) {
+    if (!actor) return [];
+    if (!Array.isArray(actor.statuses)) {
+      actor.statuses = actor.statuses ? Object.values(actor.statuses) : [];
+    }
+    return actor.statuses;
+  }
+
+  function hasStatus(actor, statusId) {
+    return ensureStatuses(actor).indexOf(statusId) !== -1;
+  }
+
+  function addStatus(actor, statusId, logArr) {
+    if (!actor || !STATUS_EFFECTS_MAP[statusId]) return false;
+    var list = ensureStatuses(actor);
+    if (list.indexOf(statusId) !== -1) return false;
+    list.push(statusId);
+    if (Array.isArray(logArr)) {
+      var st = STATUS_EFFECTS_MAP[statusId];
+      logArr.push({ type: 'added', statusId: statusId, statusName: st.name, icon: st.icon });
+    }
+    return true;
+  }
+
+  function removeStatus(actor, statusId, logArr) {
+    if (!actor) return false;
+    var list = ensureStatuses(actor);
+    var idx = list.indexOf(statusId);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    if (Array.isArray(logArr)) {
+      var st = STATUS_EFFECTS_MAP[statusId];
+      logArr.push({
+        type: 'cured',
+        statusId: statusId,
+        statusName: st ? st.name : statusId,
+        icon: st ? st.icon : 'sparkle'
+      });
+    }
+    return true;
+  }
+
+  function getEffectivePrice(basePrice, gameState, options) {
+    var marketDisc =
       gameState && gameState.marketSaleOwnerId
         ? Number(gameState.marketSaleDiscount) || 0
         : 0;
+    var foodDisc =
+      options && options.isFood && gameState
+        ? Number(gameState.foodFestivalDiscount) || 0
+        : 0;
+    var disc = Math.max(marketDisc, foodDisc);
     return Math.max(1, Math.round(Number(basePrice || 0) * (1 - disc)));
   }
 
@@ -516,13 +800,123 @@
     syncGameClockFromActivePlayer(gameState, actor);
   }
 
+  function triggerRoundCityEvent(gameState, eventIdOverride) {
+    if (!gameState || !Array.isArray(gameState.players) || gameState.players.length === 0) {
+      return null;
+    }
+    var roundNum = gameState.roundCount || 1;
+    var chosenType = eventIdOverride;
+    if (!chosenType) {
+      var r = Math.random();
+      if (r < 0.40) chosenType = 'city_lottery';
+      else if (r < 0.60) chosenType = 'city_relief';
+      else if (r < 0.80) chosenType = 'city_food_fest';
+      else chosenType = 'city_utility_hike';
+    }
+
+    var evId = 're_' + roundNum + '_' + chosenType + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
+    if (chosenType === 'city_lottery') {
+      var totalWeight = 0;
+      var weights = gameState.players.map(function (pl) {
+        var w = 1 + (Number(pl.luck) || 0) * 0.05 + (pl.backgroundId === 'lucky_mu' ? 0.8 : 0);
+        totalWeight += w;
+        return w;
+      });
+      var roll = Math.random() * Math.max(0.01, totalWeight);
+      var acc = 0;
+      var winner = gameState.players[0];
+      for (var i = 0; i < gameState.players.length; i++) {
+        acc += weights[i];
+        if (roll <= acc) {
+          winner = gameState.players[i];
+          break;
+        }
+      }
+      var prize = (15 + Math.floor(Math.random() * 16)) * 100; // 1,500 - 3,000 บาท
+      winner.cash = (winner.cash || 0) + prize;
+      winner.totalEarned = (winner.totalEarned || 0) + prize;
+      return {
+        id: evId,
+        type: 'city_lottery',
+        roundCount: roundNum,
+        icon: 'lottery',
+        tone: 'gold',
+        sound: 'victory',
+        winnerId: winner.id,
+        winnerName: winner.name,
+        prize: prize,
+        title: 'ประกาศผลสลากประจำรอบที่ ' + roundNum + '!',
+        subtitle: winner.name + ' ดวงมหาเฮงถูกรางวัลรับเงินสดทันที +฿' + prize.toLocaleString('en-US') + '!'
+      };
+    }
+
+    if (chosenType === 'city_relief') {
+      gameState.players.forEach(function (pl) {
+        if (!pl) return;
+        pl.cash = (pl.cash || 0) + 500;
+        pl.totalEarned = (pl.totalEarned || 0) + 500;
+      });
+      return {
+        id: evId,
+        type: 'city_relief',
+        roundCount: roundNum,
+        icon: 'cash',
+        tone: 'green',
+        sound: 'victory',
+        title: 'โครงการเยียวยาชาวเมือง (รอบที่ ' + roundNum + ')!',
+        subtitle: 'ผู้ว่าฯ แจกเงินช่วยเหลือผู้เล่นทุกคนในห้องทันที คนละ +฿500!'
+      };
+    }
+
+    if (chosenType === 'city_food_fest') {
+      gameState.foodFestivalDiscount = 0.50;
+      return {
+        id: evId,
+        type: 'city_food_fest',
+        roundCount: roundNum,
+        icon: 'sale_tag',
+        tone: 'purple',
+        sound: 'victory',
+        title: 'เทศกาลอาหารลดราคา 50% (รอบที่ ' + roundNum + ')!',
+        subtitle: 'อาหารตลาดโต้รุ่งและร้านหมูกระทะลดครึ่งราคา 50% ตลอดรอบนี้!'
+      };
+    }
+
+    gameState.players.forEach(function (pl) {
+      if (!pl) return;
+      pl.cash = Math.max(0, (pl.cash || 0) - 300);
+    });
+    return {
+      id: evId,
+      type: 'city_utility_hike',
+      roundCount: roundNum,
+      icon: 'warn',
+      tone: 'danger',
+      sound: 'alert',
+      title: 'ประกาศฉุกเฉิน: ค่าน้ำค่าไฟขึ้นราคา (รอบที่ ' + roundNum + ')!',
+      subtitle: 'ค่าครองชีพพุ่ง! ผู้เล่นทุกคนในห้องจ่ายค่าน้ำค่าไฟเพิ่มคนละ ฿300'
+    };
+  }
+
   function advanceTurn(gameState) {
     if (!gameState || !Array.isArray(gameState.players) || gameState.players.length === 0) return null;
     var nextIdx = ((Number(gameState.currentPlayerIndex) || 0) + 1) % gameState.players.length;
     gameState.currentPlayerIndex = nextIdx;
+    gameState.pendingRoundEvent = null;
     if (nextIdx === 0) {
       gameState.roundNumber = (gameState.roundNumber || 1) + 1;
+      gameState.roundCount = (gameState.roundCount || 0) + 1;
       gameState.totalDays = (gameState.totalDays || 1) + 1;
+      gameState.foodFestivalDiscount = 0;
+
+      if (gameState.roundCount === 1 || gameState.roundCount % 3 === 0) {
+        var roundEv = triggerRoundCityEvent(gameState);
+        if (roundEv) {
+          gameState.lastRoundEvent = roundEv;
+          gameState.pendingRoundEvent = roundEv;
+        }
+      }
     }
     var nextActor = gameState.players[nextIdx];
     var ce = ensureCardEffects(nextActor);
@@ -542,6 +936,8 @@
     }
 
     gameState.lastTurnDrawResult = null;
+    gameState.pendingLifeTwist = null;
+    gameState.lastBotLifeTwist = null;
     if ((nextActor.turnsTaken || 0) >= 1) {
       var drawRes = drawCardForActor(nextActor);
       gameState.lastTurnDrawResult = {
@@ -553,6 +949,20 @@
       };
     }
 
+    var nextTurnNumber = (nextActor.turnsTaken || 0) + 1;
+    if (isLifeTwistTurn(nextTurnNumber)) {
+      if (nextActor.isAI) {
+        gameState.lastBotLifeTwist = applyLifeTwistCard(gameState, nextActor, null, nextTurnNumber);
+      } else {
+        gameState.pendingLifeTwist = {
+          actorId: nextActor.id,
+          actorName: nextActor.name,
+          turnNumber: nextTurnNumber,
+          resolved: false
+        };
+      }
+    }
+
     syncGameClockFromActivePlayer(gameState, nextActor);
     return nextActor;
   }
@@ -562,6 +972,12 @@
     if (!Array.isArray(gs.usedEventIds)) gs.usedEventIds = [];
     if (gs.marketSaleOwnerId === undefined) gs.marketSaleOwnerId = null;
     if (gs.marketSaleDiscount === undefined) gs.marketSaleDiscount = 0;
+    if (typeof gs.roundCount !== 'number') gs.roundCount = 0;
+    if (typeof gs.foodFestivalDiscount !== 'number') gs.foodFestivalDiscount = 0;
+    if (gs.lastRoundEvent === undefined) gs.lastRoundEvent = null;
+    if (gs.pendingRoundEvent === undefined) gs.pendingRoundEvent = null;
+    if (gs.pendingLifeTwist === undefined) gs.pendingLifeTwist = null;
+    if (gs.lastBotLifeTwist === undefined) gs.lastBotLifeTwist = null;
     if (!Array.isArray(gs.players)) {
       gs.players = gs.players ? Object.values(gs.players) : [];
     }
@@ -571,6 +987,9 @@
       if (!Array.isArray(actor.completedCourses)) actor.completedCourses = actor.completedCourses ? Object.values(actor.completedCourses) : [];
       if (!Array.isArray(actor.actionCards)) actor.actionCards = actor.actionCards ? Object.values(actor.actionCards) : [];
       if (!Array.isArray(actor.cards)) actor.cards = actor.cards ? Object.values(actor.cards) : [];
+      if (!Array.isArray(actor.statuses)) actor.statuses = actor.statuses ? Object.values(actor.statuses) : [];
+      if (actor.ateFoodToday === undefined) actor.ateFoodToday = false;
+      if (actor.workedToday === undefined) actor.workedToday = false;
       if (!Array.isArray(actor.pets)) actor.pets = actor.pets ? Object.values(actor.pets) : [];
       if (!Array.isArray(actor.completedQuestIds)) actor.completedQuestIds = actor.completedQuestIds ? Object.values(actor.completedQuestIds) : [];
       if (!actor.courseProgress || typeof actor.courseProgress !== 'object') actor.courseProgress = {};
@@ -600,12 +1019,19 @@
       : rush
       ? CONSTANTS.RUSH_TRAVEL_MIN
       : CONSTANTS.NORMAL_TRAVEL_MIN;
+    var brokenSandals =
+      hasStatus(actor, 'broken_sandals') ||
+      Boolean(actor.cardEffects && actor.cardEffects.brokenSandalsThisTurn);
+    if (brokenSandals) {
+      mins = mins * 2;
+    }
 
     return {
       minutes: mins,
       isRushHour: rush,
       hasMoto: hasMoto,
       bypassedRushHour: rush && hasMoto,
+      brokenSandals: brokenSandals,
       label: formatDuration(mins)
     };
   }
@@ -983,44 +1409,37 @@
     var lateNightMins = 0;
 
     for (var i = 0; i < mins; i++) {
-      var tod = (actor.currentMinutes + i) % CONSTANTS.MINUTES_PER_DAY;
-      if (tod < CONSTANTS.LATE_NIGHT_END_MINUTES) {
+      var tod = (((actor.currentMinutes + i) % CONSTANTS.MINUTES_PER_DAY) + CONSTANTS.MINUTES_PER_DAY) % CONSTANTS.MINUTES_PER_DAY;
+      if (tod < CONSTANTS.LATE_NIGHT_END_MINUTES || tod >= 1320) {
         lateNightMins++;
       } else {
         normalMins++;
       }
     }
 
+    // นับเวลาแบบต่อเนื่องในเทิร์นเดียว (480 = 08:00 น. ... 1440 = 00:00 น. ... 1740 = 05:00 น.)
     actor.currentMinutes += mins;
-    var weeklyNotes = [];
-    var rolledDay = false;
-
-    while (actor.currentMinutes >= CONSTANTS.MINUTES_PER_DAY) {
-      actor.currentMinutes -= CONSTANTS.MINUTES_PER_DAY;
-      actor.dayOfWeek += 1;
-      rolledDay = true;
-      if (actor.dayOfWeek > 7) {
-        actor.dayOfWeek = 1;
-        var endedWeek = actor.week;
-        actor.week += 1;
-        weeklyNotes = weeklyNotes.concat(settleWeeklyEvents(actor, endedWeek));
-      }
+    var hitCutoff = actor.currentMinutes >= CONSTANTS.TURN_CUTOFF_MINUTES;
+    if (hitCutoff) {
+      actor.currentMinutes = CONSTANTS.TURN_CUTOFF_MINUTES;
     }
 
     var energyDrain = 0;
     if (!opts.skipEnergyDrain && energyPerHour > 0) {
       var mult = actor.energyDrainMult || 1.0;
-      energyDrain = Math.round(((normalMins + lateNightMins * 2) / 60) * energyPerHour * mult);
+      var extraActEnergy = (actor.cardEffects && Number(actor.cardEffects.extraActivityEnergyThisTurn)) || 0;
+      energyDrain = Math.round(((normalMins + lateNightMins * 2) / 60) * energyPerHour * mult) + extraActEnergy;
       actor.energy = clamp(actor.energy - energyDrain, 0, 100);
     }
 
-    var passedOut = !opts.noPassOut && actor.energy <= 0;
+    var passedOut = hitCutoff || (!opts.noPassOut && actor.energy <= 0);
     return {
       passedOut: passedOut,
+      hitCutoff: hitCutoff,
       energyDrain: energyDrain,
       lateNightMins: lateNightMins,
-      rolledDay: rolledDay,
-      weeklyNotes: weeklyNotes
+      rolledDay: false,
+      weeklyNotes: []
     };
   }
 
@@ -1031,18 +1450,26 @@
       notes = notes.concat(opts.weeklyNotes);
     }
 
-    var isPassOut = Boolean(opts.isPassOut);
+    var rawSleepMinutes = Math.round(actor.currentMinutes || CONSTANTS.WAKE_UP_MINUTES);
+    var isCutoff = Boolean(opts.isCutoff || rawSleepMinutes >= CONSTANTS.TURN_CUTOFF_MINUTES);
+    var isPassOut = Boolean(opts.isPassOut || isCutoff);
     if (isPassOut) {
       actor.location = 'dorm';
-      actor.cash -= CONSTANTS.PASS_OUT_TAXI_FEE;
-      actor.health = clamp(actor.health - CONSTANTS.PASS_OUT_HEALTH_PENALTY, 0, 100);
+      if (!isCutoff) {
+        actor.cash -= CONSTANTS.PASS_OUT_TAXI_FEE;
+        actor.health = clamp(actor.health - CONSTANTS.PASS_OUT_HEALTH_PENALTY, 0, 100);
+      } else {
+        actor.health = clamp(actor.health - 10, 0, 100);
+      }
       actor.passedOutCount += 1;
       notes.push(
-        'วูบหลับหมดแรง! ถูกส่งกลับหอพักป้าสมร (-฿' +
-          CONSTANTS.PASS_OUT_TAXI_FEE +
-          ' ค่าแท็กซี่, สุขภาพ -' +
-          CONSTANTS.PASS_OUT_HEALTH_PENALTY +
-          '%)'
+        isCutoff
+          ? 'ตี 5 แล้ว! ฝืนไม่ไหว สลบกลับหอพักอัตโนมัติ (สุขภาพ -10%)'
+          : 'วูบหลับหมดแรง! ถูกส่งกลับหอพักป้าสมร (-฿' +
+              CONSTANTS.PASS_OUT_TAXI_FEE +
+              ' ค่าแท็กซี่, สุขภาพ -' +
+              CONSTANTS.PASS_OUT_HEALTH_PENALTY +
+              '%)'
       );
       if (actor.health <= 0) {
         triggerHospitalBurnout(actor);
@@ -1060,6 +1487,35 @@
       actor.health = clamp(actor.health - 15, 0, 100);
       actor.happiness = clamp(actor.happiness - 10, 0, 100);
       notes.push('เข้านอนทั้งที่หิวโซ (<20%)! สุขภาพ -15%, ความสุข -10%');
+    }
+
+    var dayStatusChanges = [];
+    var stayedPastMidnight =
+      isCutoff || rawSleepMinutes >= 1440 || rawSleepMinutes < CONSTANTS.WAKE_UP_MINUTES;
+
+    // ตรวจสถานะขอบตาดำ (อดนอนหลัง 00:00 น. / หายเมื่อเข้านอนก่อน 23:00 น.)
+    if (stayedPastMidnight) {
+      if (addStatus(actor, 'dark_circles', dayStatusChanges)) {
+        notes.push('อดนอนข้ามเที่ยงคืน! ติดสถานะ "ขอบตาดำ (อดนอน)" (เรียนได้ EXP -40%)');
+      }
+    } else if (rawSleepMinutes >= CONSTANTS.WAKE_UP_MINUTES && rawSleepMinutes < 1380) {
+      if (removeStatus(actor, 'dark_circles', dayStatusChanges)) {
+        notes.push('เข้านอนไวก่อน 23:00 น. หายจากสถานะ "ขอบตาดำ (อดนอน)" แล้ว!');
+      }
+    }
+
+    // ตรวจสถานะหิวจนจะตายแล้ว (จบวันโดยไม่ได้กินอาหาร)
+    if (!actor.ateFoodToday) {
+      if (addStatus(actor, 'starving', dayStatusChanges)) {
+        notes.push('จบวันโดยไม่ได้กินข้าว! ติดสถานะ "หิวจนจะตายแล้ว" (พรุ่งนี้พลัง -25%, งานรายได้ -20%)');
+      }
+    }
+
+    // โอกาสสุ่มติดเสื้อผ้าขาดหากทำงานวันนี้
+    if (actor.workedToday && Math.random() < 0.14) {
+      if (addStatus(actor, 'torn_clothes', dayStatusChanges)) {
+        notes.push('ลุยงานจนชุดเยิน! ติดสถานะ "เสื้อผ้าขาด" (สมัครงานใหม่ไม่ได้)');
+      }
     }
 
     // ฟื้นฟูจากการนอน
@@ -1080,6 +1536,11 @@
           happyRec +
           '%)'
       );
+    }
+
+    if (hasStatus(actor, 'starving')) {
+      actor.energy = clamp(actor.energy - 25, 15, 100);
+      notes.push('ผลจากหิวจนจะตายแล้ว: พลังงานเริ่มต้นวันใหม่ลดลง -25% (เหลือ ' + actor.energy + '%)');
     }
 
     // โบนัสสัตว์เลี้ยงคู่ใจประจำวัน
@@ -1107,17 +1568,20 @@
     ceEnd.freeTravelThisTurn = false;
     ceEnd.doubleNextWorkOrStudy = false;
     ceEnd.doubleTravelEnergyActive = false;
+    ceEnd.brokenSandalsThisTurn = false;
+    ceEnd.blockSavingsSpyThisTurn = false;
+    ceEnd.extraActivityEnergyThisTurn = 0;
+    removeStatus(actor, 'broken_sandals', dayStatusChanges);
+    removeStatus(actor, 'no_internet', dayStatusChanges);
 
-    // เลื่อนนาฬิกาไปเช้าวันถัดไป (ถ้าเกิน 07:00 น. ของวันเดิมให้ข้ามวัน; ถ้าหลังเที่ยงคืน < 07:00 น. ตื่นเช้าวันนั้นเลย)
-    if (actor.currentMinutes >= CONSTANTS.WAKE_UP_MINUTES) {
-      actor.dayOfWeek += 1;
-      if (actor.dayOfWeek > 7) {
-        actor.dayOfWeek = 1;
-        var endedWeek = actor.week;
-        actor.week += 1;
-        var wkNotes = settleWeeklyEvents(actor, endedWeek);
-        notes = notes.concat(wkNotes);
-      }
+    // เลื่อนวันใหม่เมื่อจบเทิร์นเสมอ (ตื่น 08:00 น. หรือ 11:00 น. กรณีวูบ/น็อก)
+    actor.dayOfWeek += 1;
+    if (actor.dayOfWeek > 7) {
+      actor.dayOfWeek = 1;
+      var endedWeek = actor.week;
+      actor.week += 1;
+      var wkNotes = settleWeeklyEvents(actor, endedWeek);
+      notes = notes.concat(wkNotes);
     }
 
     var wakeAt = isPassOut || actor.lateWakeNextDay
@@ -1126,6 +1590,8 @@
     actor.currentMinutes = wakeAt;
     actor.lateWakeNextDay = false;
     actor.consecutiveWorkShifts = 0;
+    actor.ateFoodToday = false;
+    actor.workedToday = false;
 
     if (gameState) {
       syncGameClockFromActivePlayer(gameState, actor);
@@ -1133,7 +1599,9 @@
 
     return {
       isPassOut: isPassOut,
+      isCutoff: isCutoff,
       wakeMinutes: wakeAt,
+      statusChanges: dayStatusChanges,
       notes: notes
     };
   }
@@ -1147,9 +1615,27 @@
     return clockRes;
   }
 
-  function moveActor(actor, targetLocationId, gameState) {
+  function moveActor(actor, targetLocationId, gameState, options) {
+    var opts = options || {};
     if (!LifeGrind.DATA.LOCATIONS_MAP[targetLocationId]) {
       return { ok: false, error: 'ไม่พบสถานที่นี้' };
+    }
+    if (!opts.isEndDayWalk) {
+      if ((actor.currentMinutes || 0) >= CONSTANTS.TURN_CUTOFF_MINUTES) {
+        return {
+          ok: false,
+          hitCutoff: true,
+          passedOut: true,
+          error: 'ตี 5 แล้ว! ฝืนไม่ไหว สลบกลับหอพักอัตโนมัติ'
+        };
+      }
+      if ((actor.energy || 0) <= 0) {
+        return {
+          ok: false,
+          passedOut: true,
+          error: 'พลังงานหมด 0%! สลบกลับหอพักอัตโนมัติ'
+        };
+      }
     }
     if (actor.location === targetLocationId) {
       return { ok: true, moved: false, cost: 0, message: 'อยู่ที่นี่อยู่แล้ว' };
@@ -1160,11 +1646,10 @@
     var dormLocked = false;
 
     var ceMove = ensureCardEffects(actor);
+    var hasBackPain = hasStatus(actor, 'back_pain');
     var travelEnergyPerHr = ceMove.freeTravelThisTurn
       ? 0
-      : ceMove.doubleTravelEnergyActive
-      ? 8
-      : 4;
+      : (ceMove.doubleTravelEnergyActive ? 8 : 4) + (hasBackPain ? 2 : 0);
     var clockRes = advanceActorClock(
       actor,
       totalMinutes,
@@ -1172,6 +1657,16 @@
       ceMove.freeTravelThisTurn ? { skipEnergyDrain: true } : undefined
     );
     actor.location = targetLocationId;
+
+    var passedMall =
+      targetLocationId === 'mall' ||
+      (Array.isArray(opts.route) && opts.route.indexOf('mall') !== -1);
+    var tornMallPenalty = false;
+    if (passedMall && hasStatus(actor, 'torn_clothes')) {
+      actor.happiness = clamp((actor.happiness || 0) - 6, 0, 100);
+      tornMallPenalty = true;
+    }
+
     if (gameState) syncGameClockFromPlayer(gameState, actor);
 
     var loc = LifeGrind.DATA.LOCATIONS_MAP[targetLocationId];
@@ -1180,6 +1675,12 @@
       msg += ' - พี่วินฟรีไม่เสียพลัง!';
     } else if (ceMove.doubleTravelEnergyActive) {
       msg += ' - ยางแตก/พายุ พลังงาน x2!';
+    }
+    if (hasBackPain && !ceMove.freeTravelThisTurn) {
+      msg += ' - ปวดหลังกินแรงเพิ่ม!';
+    }
+    if (tornMallPenalty) {
+      msg += ' • เสื้อผ้าขาดเดินผ่านห้าง ความสุข -6%!';
     }
     if (travel.bypassedRushHour) {
       msg += ' - มอไซค์มุดรถติด!';
@@ -1198,13 +1699,29 @@
       isRushHour: travel.isRushHour,
       bypassedRushHour: travel.bypassedRushHour,
       dormLocked: dormLocked,
-      passedOut: clockRes.passedOut,
+      passedOut: Boolean(clockRes.passedOut),
+      hitCutoff: Boolean(clockRes.hitCutoff),
       weeklyNotes: clockRes.weeklyNotes,
       message: msg
     };
   }
 
   function performAction(actor, actionType, payload, gameState) {
+    if ((actor.currentMinutes || 0) >= CONSTANTS.TURN_CUTOFF_MINUTES) {
+      return {
+        ok: false,
+        hitCutoff: true,
+        passedOut: true,
+        error: 'ตี 5 แล้ว! ฝืนไม่ไหว สลบกลับหอพักอัตโนมัติ'
+      };
+    }
+    if ((actor.energy || 0) <= 0) {
+      return {
+        ok: false,
+        passedOut: true,
+        error: 'พลังงานหมด 0%! สลบกลับหอพักอัตโนมัติ'
+      };
+    }
     var DATA = LifeGrind.DATA;
     var locStatus = getLocationStatus(actor.location, actor.currentMinutes, actor.dayOfWeek);
 
@@ -1212,6 +1729,9 @@
       var job = DATA.JOBS_MAP[payload];
       if (!job) return { ok: false, error: 'ไม่พบอาชีพ' };
       if (actor.jobId === job.id) return { ok: false, error: 'คุณทำงานนี้อยู่แล้ว' };
+      if (hasStatus(actor, 'torn_clothes')) {
+        return { ok: false, error: 'เสื้อผ้าขาด! สมัครงานใหม่ไม่ได้ ไปซื้อชุดใหม่หรือไอเทมที่ห้าง/ตลาดโต้รุ่งก่อน' };
+      }
       if (job.jobType === 'fulltime' && !locStatus.fulltimeOpen) {
         return { ok: false, error: 'ศูนย์จัดหางานปิดทำการ (เปิด 08:00 - 17:00 น.)' };
       }
@@ -1231,7 +1751,8 @@
       return {
         ok: true,
         sound: 'success',
-        passedOut: applyClock.passedOut,
+        passedOut: Boolean(applyClock.passedOut),
+        hitCutoff: Boolean(applyClock.hitCutoff),
         weeklyNotes: applyClock.weeklyNotes,
         questCompleted: qApply,
         message: 'ได้งานใหม่แล้ว! "' + job.title + '" (ความสุข +3%)'
@@ -1280,6 +1801,12 @@
       if (ceWork.doubleNextWorkOrStudy) ceWork.doubleNextWorkOrStudy = false;
 
       var grossPay = getWorkPay(actor, targetJob, durMins) * luckyWorkMult;
+      if (hasStatus(actor, 'starving')) {
+        grossPay = Math.round(grossPay * 0.80);
+      }
+      if (hasStatus(actor, 'daydreaming')) {
+        grossPay = Math.round(grossPay * 0.90);
+      }
       var latePenalty = false;
       if (
         locStatus.isLateForFulltime &&
@@ -1310,6 +1837,14 @@
       );
 
       actor.consecutiveWorkShifts += 1;
+      actor.workedToday = true;
+      var workStatusChanges = [];
+      if (actor.consecutiveWorkShifts >= 2 && Math.random() < 0.35) {
+        addStatus(actor, 'back_pain', workStatusChanges);
+      }
+      if ((actor.consecutiveWorkShifts >= 2 && Math.random() < 0.22) || Math.random() < 0.10) {
+        addStatus(actor, 'torn_clothes', workStatusChanges);
+      }
       var healthDrain = actor.consecutiveWorkShifts >= 2 ? 12 : 6;
       if (durMins <= 240) healthDrain = Math.round(healthDrain * 0.7);
       actor.health = clamp(actor.health - healthDrain, 0, 100);
@@ -1365,9 +1900,11 @@
         leveledUp: leveledUp,
         latePenalty: latePenalty,
         hospitalized: hospitalized,
-        passedOut: workClock.passedOut,
+        passedOut: Boolean(workClock.passedOut),
+        hitCutoff: Boolean(workClock.hitCutoff),
         weeklyNotes: workClock.weeklyNotes,
         questCompleted: qWork,
+        statusChanges: workStatusChanges,
         pay: netPay,
         grossPay: grossPay,
         garnished: garnished,
@@ -1413,6 +1950,12 @@
       actor.food = clamp(actor.food - 6, 0, 100);
       actor.health = clamp(actor.health - 2, 0, 100);
       var eduGain = (course.educationGain + (actor.studyBonus || 0)) * luckyStudyMult;
+      if (hasStatus(actor, 'dark_circles')) {
+        eduGain = Math.max(1, Math.round(eduGain * 0.60));
+      }
+      if (hasStatus(actor, 'daydreaming')) {
+        eduGain = Math.max(1, Math.round(eduGain * 0.90));
+      }
       actor.education = clamp(actor.education + eduGain, 0, 100);
 
       var prog = (actor.courseProgress[course.id] || 0) + 1;
@@ -1426,7 +1969,8 @@
         return {
           ok: true,
           sound: 'success',
-          passedOut: studyClock.passedOut,
+          passedOut: Boolean(studyClock.passedOut),
+          hitCutoff: Boolean(studyClock.hitCutoff),
           weeklyNotes: studyClock.weeklyNotes,
           questCompleted: qStudy,
           message:
@@ -1443,7 +1987,8 @@
       return {
         ok: true,
         sound: 'click',
-        passedOut: studyClock.passedOut,
+        passedOut: Boolean(studyClock.passedOut),
+        hitCutoff: Boolean(studyClock.hitCutoff),
         weeklyNotes: studyClock.weeklyNotes,
         questCompleted: qStudy,
         message:
@@ -1479,15 +2024,88 @@
       actor.cash -= itemPrice;
       actor.items.push(item.id);
       actor.happiness = clamp(actor.happiness + item.happyBonus, 0, 100);
+      var itemStatusChanges = [];
+      removeStatus(actor, 'torn_clothes', itemStatusChanges);
+      removeStatus(actor, 'daydreaming', itemStatusChanges);
       var qItem = advanceQuest(actor, 'buy_item');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'success',
-        passedOut: itemClock.passedOut,
+        passedOut: Boolean(itemClock.passedOut),
+        hitCutoff: Boolean(itemClock.hitCutoff),
         weeklyNotes: itemClock.weeklyNotes,
         questCompleted: qItem,
+        statusChanges: itemStatusChanges,
         message: 'ถอย "' + item.name + '" สำเร็จ (-฿' + itemPrice.toLocaleString('en-US') + ')! ' + item.effectText
+      };
+    }
+
+    if (actionType === 'buy_clothes') {
+      if (actor.location !== 'mall' && actor.location !== 'market') {
+        return { ok: false, error: 'เสื้อผ้าชุดใหม่วางขายที่ตลาดโต้รุ่งและห้างสรรพสินค้า' };
+      }
+      if (!locStatus.open) {
+        return { ok: false, error: locStatus.detail || 'ร้านค้าปิดทำการ' };
+      }
+      var clothesPrice = getEffectivePrice(200, gameState);
+      if (actor.cash < clothesPrice) {
+        return { ok: false, error: 'เงินสดไม่พอซื้อชุดใหม่ (ต้องการ ฿' + clothesPrice + ')' };
+      }
+      var clothesClock = advanceActorClock(actor, 30, 1);
+      actor.cash -= clothesPrice;
+      actor.happiness = clamp(actor.happiness + 5, 0, 100);
+      var clothesChanges = [];
+      var curedTorn = removeStatus(actor, 'torn_clothes', clothesChanges);
+      removeStatus(actor, 'daydreaming', clothesChanges);
+      if (gameState) syncGameClockFromPlayer(gameState, actor);
+      return {
+        ok: true,
+        sound: 'cash',
+        passedOut: Boolean(clothesClock.passedOut),
+        hitCutoff: Boolean(clothesClock.hitCutoff),
+        weeklyNotes: clothesClock.weeklyNotes,
+        statusChanges: clothesChanges,
+        message:
+          'ถอยเสื้อผ้าชุดใหม่ (-฿' +
+          clothesPrice +
+          ', ความสุข +5%)' +
+          (curedTorn ? ' • หายจากสถานะ "เสื้อผ้าขาด" แล้ว!' : '')
+      };
+    }
+
+    if (actionType === 'buy_sandals') {
+      if (actor.location !== 'mall' && actor.location !== 'market') {
+        return { ok: false, error: 'รองเท้าแตะคู่ใหม่วางขายที่ตลาดโต้รุ่งและห้างสรรพสินค้า' };
+      }
+      if (!locStatus.open) {
+        return { ok: false, error: locStatus.detail || 'ร้านค้าปิดทำการ' };
+      }
+      var sandalsPrice = getEffectivePrice(150, gameState);
+      if (actor.cash < sandalsPrice) {
+        return { ok: false, error: 'เงินสดไม่พอซื้อรองเท้าใหม่ (ต้องการ ฿' + sandalsPrice + ')' };
+      }
+      var sandalsClock = advanceActorClock(actor, 30, 1);
+      actor.cash -= sandalsPrice;
+      actor.happiness = clamp(actor.happiness + 4, 0, 100);
+      var ceSandals = ensureCardEffects(actor);
+      ceSandals.brokenSandalsThisTurn = false;
+      var sandalsChanges = [];
+      var curedSandals = removeStatus(actor, 'broken_sandals', sandalsChanges);
+      removeStatus(actor, 'daydreaming', sandalsChanges);
+      if (gameState) syncGameClockFromPlayer(gameState, actor);
+      return {
+        ok: true,
+        sound: 'cash',
+        passedOut: Boolean(sandalsClock.passedOut),
+        hitCutoff: Boolean(sandalsClock.hitCutoff),
+        weeklyNotes: sandalsClock.weeklyNotes,
+        statusChanges: sandalsChanges,
+        message:
+          'ซื้อรองเท้าแตะคู่ใหม่ (-฿' +
+          sandalsPrice +
+          ', ความสุข +4%)' +
+          (curedSandals ? ' • หายจากสถานะ "รองเท้าแตะขาด" เดินไวปกติแล้ว!' : '')
       };
     }
 
@@ -1502,18 +2120,21 @@
       if (foodAct.marketSlot === 'night_only' && !locStatus.nightMarketOpen) {
         return { ok: false, error: 'เมนูตลาดโต้รุ่งขายเฉพาะ 16:00-02:00 น. เท่านั้น!' };
       }
-      var foodPrice = getEffectivePrice(foodAct.price, gameState);
+      var foodPrice = getEffectivePrice(foodAct.price, gameState, { isFood: true });
       if (actor.cash < foodPrice) {
         return { ok: false, error: 'เงินสดไม่พอ (ต้องการ ฿' + foodPrice + ')' };
       }
 
-      var foodClock = advanceActorClock(actor, foodAct.durationMinutes || 45, 3);
+      var foodClock = advanceActorClock(actor, Math.max(30, foodAct.durationMinutes || 45), 3);
       actor.cash -= foodPrice;
       actor.food = clamp(actor.food + foodAct.foodGain, 0, 100);
       actor.happiness = clamp(actor.happiness + foodAct.happyGain, 0, 100);
       actor.foodStock += foodAct.stockGain;
+      var foodStatusChanges = [];
       if (foodAct.foodGain > 0) {
         actor.consecutiveWorkShifts = 0;
+        actor.ateFoodToday = true;
+        removeStatus(actor, 'starving', foodStatusChanges);
         actor.health = clamp(actor.health + 6, 0, 100);
         actor.energy = clamp(actor.energy + 5, 0, 100);
       }
@@ -1524,9 +2145,11 @@
       return {
         ok: true,
         sound: 'click',
-        passedOut: foodClock.passedOut,
+        passedOut: Boolean(foodClock.passedOut),
+        hitCutoff: Boolean(foodClock.hitCutoff),
         weeklyNotes: foodClock.weeklyNotes,
         questCompleted: qFood,
+        statusChanges: foodStatusChanges,
         message:
           foodAct.stockGain > 0
             ? 'ซื้อ ' + foodAct.name + ' เก็บใส่ตู้เย็นหอพัก (เสบียง ' + actor.foodStock + ' ชุด)'
@@ -1543,14 +2166,19 @@
       actor.health = clamp(actor.health + 6, 0, 100);
       actor.energy = clamp(actor.energy + 6, 0, 100);
       actor.consecutiveWorkShifts = 0;
+      actor.ateFoodToday = true;
+      var eatStockChanges = [];
+      removeStatus(actor, 'starving', eatStockChanges);
       var qEatStock = advanceQuest(actor, 'eat_stock');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'click',
-        passedOut: eatClock.passedOut,
+        passedOut: Boolean(eatClock.passedOut),
+        hitCutoff: Boolean(eatClock.hitCutoff),
         weeklyNotes: eatClock.weeklyNotes,
         questCompleted: qEatStock,
+        statusChanges: eatStockChanges,
         message: 'อุ่นข้าวกล่องกินที่หอ 30 นาที (+45 หิว, สุขภาพ +6%) • เหลือ ' + actor.foodStock + ' ชุด'
       };
     }
@@ -1564,14 +2192,18 @@
       actor.energy = clamp(actor.energy + 25, 0, 100);
       actor.happiness = clamp(actor.happiness + happyGain, 0, 100);
       actor.health = clamp(actor.health + healthGain, 0, 100);
+      var restChanges = [];
+      removeStatus(actor, 'back_pain', restChanges);
       var qRest = advanceQuest(actor, 'dorm_rest');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'click',
-        passedOut: false,
+        passedOut: Boolean(napClock.hitCutoff),
+        hitCutoff: Boolean(napClock.hitCutoff),
         weeklyNotes: napClock.weeklyNotes,
         questCompleted: qRest,
+        statusChanges: restChanges,
         message:
           'งีบหลับพักสายตา 2 ชม.' +
           (relax.happy > 0 || relax.health > 0 ? ' (+บัฟของแต่งห้อง!)' : '') +
@@ -1591,7 +2223,7 @@
         return m.id === payload;
       });
       if (!moo) return { ok: false, error: 'ไม่พบชุดหมูกระทะ' };
-      var mooPrice = getEffectivePrice(moo.price, gameState);
+      var mooPrice = getEffectivePrice(moo.price, gameState, { isFood: true });
       if (actor.cash < mooPrice) {
         return { ok: false, error: 'เงินสดไม่พอจ่ายค่าหมูกระทะ (฿' + mooPrice + ')' };
       }
@@ -1599,6 +2231,10 @@
       var mooClock = advanceActorClock(actor, moo.durationMinutes || 90, 4);
       actor.cash -= mooPrice;
       actor.consecutiveWorkShifts = 0;
+      actor.ateFoodToday = true;
+      var mooChanges = [];
+      removeStatus(actor, 'starving', mooChanges);
+      removeStatus(actor, 'daydreaming', mooChanges);
       actor.food = clamp(actor.food + moo.foodGain, 0, 100);
       actor.happiness = clamp(actor.happiness + moo.happyGain, 0, 100);
       actor.health = clamp(actor.health + mooHealthGain, 0, 100);
@@ -1609,9 +2245,11 @@
       return {
         ok: true,
         sound: 'success',
-        passedOut: mooClock.passedOut,
+        passedOut: Boolean(mooClock.passedOut),
+        hitCutoff: Boolean(mooClock.hitCutoff),
         weeklyNotes: mooClock.weeklyNotes,
         questCompleted: qMoo,
+        statusChanges: mooChanges,
         message:
           'ซัด ' +
           moo.name +
@@ -1642,14 +2280,18 @@
       actor.food = clamp(actor.food + leis.foodGain, 0, 100);
       actor.happiness = clamp(actor.happiness + leis.happyGain, 0, 100);
       actor.health = clamp(actor.health + 5, 0, 100);
+      var leisChanges = [];
+      removeStatus(actor, 'daydreaming', leisChanges);
       var qLeis = advanceQuest(actor, 'leisure');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'success',
-        passedOut: leisClock.passedOut,
+        passedOut: Boolean(leisClock.passedOut),
+        hitCutoff: Boolean(leisClock.hitCutoff),
         weeklyNotes: leisClock.weeklyNotes,
         questCompleted: qLeis,
+        statusChanges: leisChanges,
         message: leis.name + ' สำเร็จ! ความสุข +' + leis.happyGain + '%, สุขภาพ +5%'
       };
     }
@@ -1663,7 +2305,7 @@
       var actualDep = Math.min(depAmt, Math.max(0, actor.cash));
       if (actualDep <= 0) return { ok: false, error: 'ไม่มีเงินสดให้ฝาก' };
 
-      var depClock = advanceActorClock(actor, actionType === 'atm_deposit' ? 15 : 20, 2);
+      var depClock = advanceActorClock(actor, 30, 2);
       actor.cash -= actualDep;
       actor.bank += actualDep;
       var qDep = advanceQuest(actor, 'bank_deposit');
@@ -1671,7 +2313,8 @@
       return {
         ok: true,
         sound: 'cash',
-        passedOut: depClock.passedOut,
+        passedOut: Boolean(depClock.passedOut),
+        hitCutoff: Boolean(depClock.hitCutoff),
         weeklyNotes: depClock.weeklyNotes,
         questCompleted: qDep,
         message:
@@ -1690,14 +2333,15 @@
       if (wAmt <= 0) return { ok: false, error: 'ระบุจำนวนเงินที่ถูกต้อง' };
       var actualW = Math.min(wAmt, Math.max(0, actor.bank));
       if (actualW <= 0) return { ok: false, error: 'ไม่มีเงินในบัญชีธนาคาร' };
-      var wClock = advanceActorClock(actor, 15, 2);
+      var wClock = advanceActorClock(actor, 30, 2);
       actor.bank -= actualW;
       actor.cash += actualW;
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'cash',
-        passedOut: wClock.passedOut,
+        passedOut: Boolean(wClock.passedOut),
+        hitCutoff: Boolean(wClock.hitCutoff),
         weeklyNotes: wClock.weeklyNotes,
         message: 'กดเงินสดจากตู้ ATM สำเร็จ ฿' + actualW.toLocaleString('en-US')
       };
@@ -1714,7 +2358,7 @@
         return { ok: false, error: 'เงินสดไม่พอซื้อหวย (฿' + CONSTANTS.LOTTERY_TICKET_PRICE + ')' };
       }
 
-      var lottoClock = advanceActorClock(actor, 15, 2);
+      var lottoClock = advanceActorClock(actor, 30, 2);
       actor.cash -= CONSTANTS.LOTTERY_TICKET_PRICE;
       actor.lotteryUsedThisWeek = true;
       var qLotto = advanceQuest(actor, 'buy_lottery');
@@ -1730,7 +2374,8 @@
         return {
           ok: true,
           sound: 'victory',
-          passedOut: lottoClock.passedOut,
+          passedOut: Boolean(lottoClock.passedOut),
+          hitCutoff: Boolean(lottoClock.hitCutoff),
           weeklyNotes: lottoClock.weeklyNotes,
           questCompleted: qLotto,
           message: 'แจ็กพอตแตก!! ถูกเลขเด็ดรับ +฿3,500 (ความสุข +15%)'
@@ -1742,7 +2387,8 @@
         return {
           ok: true,
           sound: 'cash',
-          passedOut: lottoClock.passedOut,
+          passedOut: Boolean(lottoClock.passedOut),
+          hitCutoff: Boolean(lottoClock.hitCutoff),
           weeklyNotes: lottoClock.weeklyNotes,
           questCompleted: qLotto,
           message: 'เฉียดรางวัลใหญ่! ถูกรางวัลปลอบใจ +฿600 (ความสุข +5%)'
@@ -1752,7 +2398,8 @@
       return {
         ok: true,
         sound: 'alert',
-        passedOut: lottoClock.passedOut,
+        passedOut: Boolean(lottoClock.passedOut),
+        hitCutoff: Boolean(lottoClock.hitCutoff),
         weeklyNotes: lottoClock.weeklyNotes,
         questCompleted: qLotto,
         message: 'หวยรับประทานเรียบ... งวดหน้าเอาใหม่! (เสีย ฿200, ความสุข -3%)'
@@ -1763,17 +2410,22 @@
       if ((actor.herbalInhalers || 0) <= 0) {
         return { ok: false, error: 'คุณไม่มียาดมสมุนไพรเหลือแล้ว' };
       }
-      var inhClock = advanceActorClock(actor, 5, 0, { skipEnergyDrain: true, noPassOut: true });
+      var inhClock = advanceActorClock(actor, 30, 0, { skipEnergyDrain: true, noPassOut: true });
       actor.herbalInhalers -= 1;
       actor.energy = clamp(actor.energy + 25, 0, 100);
       actor.health = clamp(actor.health + 12, 0, 100);
       actor.happiness = clamp(actor.happiness + 10, 0, 100);
+      var inhChanges = [];
+      removeStatus(actor, 'back_pain', inhChanges);
+      removeStatus(actor, 'daydreaming', inhChanges);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'success',
-        passedOut: false,
+        passedOut: Boolean(inhClock.hitCutoff),
+        hitCutoff: Boolean(inhClock.hitCutoff),
         weeklyNotes: inhClock.weeklyNotes,
+        statusChanges: inhChanges,
         message: 'สูดยาดมสมุนไพรสุดสดชื่น! พลังงาน +25%, สุขภาพ +12%, ความสุข +10%'
       };
     }
@@ -1782,17 +2434,22 @@
       if ((actor.foodStock || 0) <= 0) {
         return { ok: false, error: 'ไม่มีเสบียงในกระเป๋าแล้ว! แวะซื้อที่ตลาดโต้รุ่งได้นะ' };
       }
-      var eatBpClock = advanceActorClock(actor, 10, 0, { skipEnergyDrain: true, noPassOut: true });
+      var eatBpClock = advanceActorClock(actor, 30, 0, { skipEnergyDrain: true, noPassOut: true });
       actor.foodStock -= 1;
       actor.food = clamp(actor.food + 45, 0, 100);
       actor.energy = clamp(actor.energy + 6, 0, 100);
       actor.happiness = clamp(actor.happiness + 4, 0, 100);
+      actor.ateFoodToday = true;
+      var bpFoodChanges = [];
+      removeStatus(actor, 'starving', bpFoodChanges);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'click',
-        passedOut: false,
+        passedOut: Boolean(eatBpClock.hitCutoff),
+        hitCutoff: Boolean(eatBpClock.hitCutoff),
         weeklyNotes: eatBpClock.weeklyNotes,
+        statusChanges: bpFoodChanges,
         message: 'เปิดข้าวกล่องจากกระเป๋ากินทันที! ความหิว +45%, พลัง +6%, สุข +4%'
       };
     }
@@ -1801,7 +2458,7 @@
       if ((actor.cannedCoffee || 0) <= 0) {
         return { ok: false, error: 'ไม่มีกาแฟกระป๋องในกระเป๋าแล้ว!' };
       }
-      var cofClock = advanceActorClock(actor, 5, 0, { skipEnergyDrain: true, noPassOut: true });
+      var cofClock = advanceActorClock(actor, 30, 0, { skipEnergyDrain: true, noPassOut: true });
       actor.cannedCoffee -= 1;
       actor.energy = clamp(actor.energy + 30, 0, 100);
       actor.happiness = clamp(actor.happiness + 3, 0, 100);
@@ -1809,7 +2466,8 @@
       return {
         ok: true,
         sound: 'success',
-        passedOut: false,
+        passedOut: Boolean(cofClock.hitCutoff),
+        hitCutoff: Boolean(cofClock.hitCutoff),
         weeklyNotes: cofClock.weeklyNotes,
         message: 'กระดกกาแฟกระป๋องสุดเข้ม! ตาสว่างพลังงาน +30%, ความสุข +3%'
       };
@@ -1824,6 +2482,7 @@
       var cardObj = DATA.ACTION_CARDS_MAP && DATA.ACTION_CARDS_MAP[payload];
       if (!cardObj) return { ok: false, error: 'ไม่พบข้อมูลการ์ด' };
 
+      var cardUseClock = advanceActorClock(actor, 30, 0, { skipEnergyDrain: true, noPassOut: true });
       cards.splice(cardIdx, 1);
 
       if (payload === 'card_rain_curse') {
@@ -1834,11 +2493,13 @@
           }
         }
         actor.happiness = clamp(actor.happiness + 5, 0, 100);
+        if (gameState) syncGameClockFromPlayer(gameState, actor);
         return {
           ok: true,
           sound: 'success',
-          passedOut: false,
-          weeklyNotes: [],
+          passedOut: Boolean(cardUseClock.hitCutoff),
+          hitCutoff: Boolean(cardUseClock.hitCutoff),
+          weeklyNotes: cardUseClock.weeklyNotes,
           message: 'ใช้การ์ดเสกฝนตกรถติดสำเร็จ! เตรียมป่วนผู้เล่นคิวถัดไปในรอบหน้า!'
         };
       }
@@ -1846,11 +2507,13 @@
       if (payload === 'card_double_pay') {
         actor.doublePayActive = true;
         actor.happiness = clamp(actor.happiness + 6, 0, 100);
+        if (gameState) syncGameClockFromPlayer(gameState, actor);
         return {
           ok: true,
           sound: 'victory',
-          passedOut: false,
-          weeklyNotes: [],
+          passedOut: Boolean(cardUseClock.hitCutoff),
+          hitCutoff: Boolean(cardUseClock.hitCutoff),
+          weeklyNotes: cardUseClock.weeklyNotes,
           message: 'เปิดใช้งานการ์ดขยันคูณสอง! เข้ากะทำงานรับเงินเดือน x2 เต็มวัน!'
         };
       }
@@ -1867,11 +2530,13 @@
         actor.cash += bonusPrize;
         actor.totalEarned += bonusPrize;
         actor.happiness = clamp(actor.happiness + 8, 0, 100);
+        if (gameState) syncGameClockFromPlayer(gameState, actor);
         return {
           ok: true,
           sound: bonusPrize >= 1800 ? 'victory' : 'cash',
-          passedOut: false,
-          weeklyNotes: [],
+          passedOut: Boolean(cardUseClock.hitCutoff),
+          hitCutoff: Boolean(cardUseClock.hitCutoff),
+          weeklyNotes: cardUseClock.weeklyNotes,
           message:
             'ขูดการ์ดเลขเด็ดเจ้าแม่! รับเงินรางวัล +฿' +
             bonusPrize.toLocaleString('en-US') +
@@ -1893,16 +2558,23 @@
       if (actor.cash < consPrice) {
         return { ok: false, error: 'เงินสดไม่พอ (ต้องการ ฿' + consPrice + ')' };
       }
-      var buyConsClock = advanceActorClock(actor, cons.durationMinutes || 15, 2);
+      var buyConsClock = advanceActorClock(actor, Math.max(30, cons.durationMinutes || 30), 2);
       actor.cash -= consPrice;
       if (cons.id === 'herbal_inhaler') actor.herbalInhalers = (actor.herbalInhalers || 0) + 1;
       else if (cons.id === 'canned_coffee') actor.cannedCoffee = (actor.cannedCoffee || 0) + 1;
+      var consChanges = [];
+      removeStatus(actor, 'torn_clothes', consChanges);
+      if (actor.location === 'mall') {
+        removeStatus(actor, 'daydreaming', consChanges);
+      }
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'success',
-        passedOut: buyConsClock.passedOut,
+        passedOut: Boolean(buyConsClock.passedOut),
+        hitCutoff: Boolean(buyConsClock.hitCutoff),
         weeklyNotes: buyConsClock.weeklyNotes,
+        statusChanges: consChanges,
         message: 'ซื้อ "' + cons.name + '" ใส่กระเป๋าเป้แล้ว (-฿' + consPrice + ')'
       };
     }
@@ -1924,14 +2596,15 @@
       if (actor.cash < packPrice) {
         return { ok: false, error: 'เงินสดไม่พอซื้อซองสุ่มการ์ด (ต้องการ ฿' + packPrice + ')' };
       }
-      var packClock = advanceActorClock(actor, 10, 1);
+      var packClock = advanceActorClock(actor, 30, 1);
       actor.cash -= packPrice;
       var drawPackRes = drawCardForActor(actor);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'cash',
-        passedOut: packClock.passedOut,
+        passedOut: Boolean(packClock.passedOut),
+        hitCutoff: Boolean(packClock.hitCutoff),
         weeklyNotes: packClock.weeklyNotes,
         drawnCard: drawPackRes.card,
         message:
@@ -1965,7 +2638,7 @@
       if (actor.cash < acard.price) {
         return { ok: false, error: 'เงินสดไม่พอ (ต้องการ ฿' + acard.price + ')' };
       }
-      var buyCardClock = advanceActorClock(actor, acard.durationMinutes || 20, 2);
+      var buyCardClock = advanceActorClock(actor, Math.max(30, acard.durationMinutes || 30), 2);
       actor.cash -= acard.price;
       actor.actionCards = actor.actionCards || [];
       actor.actionCards.push(acard.id);
@@ -1973,7 +2646,8 @@
       return {
         ok: true,
         sound: 'success',
-        passedOut: buyCardClock.passedOut,
+        passedOut: Boolean(buyCardClock.passedOut),
+        hitCutoff: Boolean(buyCardClock.hitCutoff),
         weeklyNotes: buyCardClock.weeklyNotes,
         message: 'เก็บ "' + acard.name + '" เข้ากระเป๋าเป้แล้ว! กดเปิดใช้ได้ทุกเวลา'
       };
@@ -1997,12 +2671,16 @@
       actor.cash -= petPrice;
       actor.pets.push(pet.id);
       actor.happiness = clamp(actor.happiness + (pet.happyBonus || 10), 0, 100);
+      var petChanges = [];
+      removeStatus(actor, 'daydreaming', petChanges);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
         sound: 'victory',
-        passedOut: petClock.passedOut,
+        passedOut: Boolean(petClock.passedOut),
+        hitCutoff: Boolean(petClock.hitCutoff),
         weeklyNotes: petClock.weeklyNotes,
+        statusChanges: petChanges,
         message: 'รับเลี้ยง "' + pet.name + '" เข้าหอพักแล้ว (-฿' + petPrice.toLocaleString('en-US') + ')! ' + pet.effectText
       };
     }
@@ -2019,7 +2697,7 @@
       if (actor.cash < pfPrice) {
         return { ok: false, error: 'เงินสดไม่พอ (ต้องการ ฿' + pfPrice + ')' };
       }
-      var pfClock = advanceActorClock(actor, pf.durationMinutes || 20, 2);
+      var pfClock = advanceActorClock(actor, Math.max(30, pf.durationMinutes || 30), 2);
       actor.cash -= pfPrice;
       actor.happiness = clamp(actor.happiness + pf.happyGain, 0, 100);
       actor.health = clamp(actor.health + pf.healthGain, 0, 100);
@@ -2027,7 +2705,8 @@
       return {
         ok: true,
         sound: 'success',
-        passedOut: pfClock.passedOut,
+        passedOut: Boolean(pfClock.passedOut),
+        hitCutoff: Boolean(pfClock.hitCutoff),
         weeklyNotes: pfClock.weeklyNotes,
         message: 'ซื้ออาหารป้อนน้องสัตว์เลี้ยงแสนสุข! ความสุข +' + pf.happyGain + '%, สุขภาพ +' + pf.healthGain + '%'
       };
@@ -2038,7 +2717,7 @@
       if (owed <= 0) return { ok: false, error: 'คุณไม่มียอดค้างค่าเช่าหอ!' };
       if (actor.cash <= 0) return { ok: false, error: 'ไม่มีเงินสดสำหรับชำระหนี้ค่าเช่า' };
       var paid = Math.min(owed, actor.cash);
-      var debtClock = advanceActorClock(actor, 10, 1);
+      var debtClock = advanceActorClock(actor, 30, 1);
       actor.cash -= paid;
       actor.rentDebt -= paid;
       if (actor.rentDebt === 0) {
@@ -2048,7 +2727,8 @@
       return {
         ok: true,
         sound: actor.rentDebt === 0 ? 'victory' : 'cash',
-        passedOut: debtClock.passedOut,
+        passedOut: Boolean(debtClock.passedOut),
+        hitCutoff: Boolean(debtClock.hitCutoff),
         weeklyNotes: debtClock.weeklyNotes,
         message:
           actor.rentDebt === 0
@@ -2302,7 +2982,9 @@
       } else if (card.id === 'buff_secret_inhaler') {
         actor.happiness = clamp((actor.happiness || 0) + 20, 0, 100);
         actor.health = clamp((actor.health || 0) + 15, 0, 100);
-        buffSub = actor.name + ' สูดยาดมสูตรลับ ความสุข +20% & สุขภาพ +15%!';
+        removeStatus(actor, 'back_pain');
+        removeStatus(actor, 'daydreaming');
+        buffSub = actor.name + ' สูดยาดมสูตรลับ ความสุข +20% & สุขภาพ +15% (หายปวดหลัง/เหม่อลอย)!';
       }
 
       return {
@@ -2372,6 +3054,10 @@
     PLAYER_BG_COLORS: PLAYER_BG_COLORS,
     LIFE_BACKGROUNDS: LIFE_BACKGROUNDS,
     LIFE_BACKGROUNDS_MAP: LIFE_BACKGROUNDS_MAP,
+    STATUS_EFFECTS: STATUS_EFFECTS,
+    STATUS_EFFECTS_MAP: STATUS_EFFECTS_MAP,
+    LIFE_TWIST_CARDS: LIFE_TWIST_CARDS,
+    LIFE_TWIST_CARDS_MAP: LIFE_TWIST_CARDS_MAP,
     AI_STYLES: AI_STYLES,
     WIN_MODES: WIN_MODES,
     clamp: clamp,
@@ -2386,6 +3072,9 @@
     getActivePlayer: getActivePlayer,
     getPlayerById: getPlayerById,
     advanceTurn: advanceTurn,
+    isLifeTwistTurn: isLifeTwistTurn,
+    hasPendingLifeTwistFor: hasPendingLifeTwistFor,
+    applyLifeTwistCard: applyLifeTwistCard,
     hydrateGameState: hydrateGameState,
     syncGameClockFromActivePlayer: syncGameClockFromActivePlayer,
     drawCardForActor: drawCardForActor,
@@ -2393,6 +3082,10 @@
     playMultiplayerCard: playMultiplayerCard,
     hasItem: hasItem,
     hasCourse: hasCourse,
+    hasStatus: hasStatus,
+    addStatus: addStatus,
+    removeStatus: removeStatus,
+    triggerRoundCityEvent: triggerRoundCityEvent,
     getTravelInfo: getTravelInfo,
     getTravelCost: getTravelCost,
     getLocationStatus: getLocationStatus,
