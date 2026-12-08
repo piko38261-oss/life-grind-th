@@ -54,11 +54,13 @@
     onCardEvent: null,
     onFeedUpdate: null,
     onTimeUpdate: null,
-    onRoundEvent: null
+    onRoundEvent: null,
+    onLotteryResult: null
   };
   var lastSeenMoveSeq = 0;
   var lastSeenCardEventId = null;
   var lastSeenRoundEventId = null;
+  var lastSeenLotteryResultId = null;
   var seenFeedIds = {};
   var localFallbackFeed = [];
   var localFallbackTime = null;
@@ -203,6 +205,8 @@
             handleIncomingTime(d.currentTime);
           } else if (d.type === 'round_event' && d.roundEvent) {
             handleIncomingRoundEvent(d.roundEvent);
+          } else if (d.type === 'lottery_result' && d.lotteryResult) {
+            handleIncomingLotteryResult(d.lotteryResult);
           }
         };
       } catch (e) {
@@ -379,6 +383,16 @@
     }
   }
 
+  function handleIncomingLotteryResult(lotRes) {
+    if (!lotRes || !lotRes.id) return;
+    if (lotRes.id === lastSeenLotteryResultId) return;
+    lastSeenLotteryResultId = lotRes.id;
+    if (session.roomData) session.roomData.lastLotteryResult = lotRes;
+    if (typeof listeners.onLotteryResult === 'function') {
+      listeners.onLotteryResult(lotRes);
+    }
+  }
+
   function handleIncomingRoom(rawRoom) {
     if (!rawRoom) return;
     var room = cloneJson(rawRoom);
@@ -400,6 +414,9 @@
     }
     if (room.lastRoundEvent) {
       handleIncomingRoundEvent(room.lastRoundEvent);
+    }
+    if (room.lastLotteryResult) {
+      handleIncomingLotteryResult(room.lastLotteryResult);
     }
     if (room.currentTime) {
       handleIncomingTime(room.currentTime);
@@ -796,10 +813,12 @@
     room.lastMoveEvent = null;
     room.lastCardEvent = null;
     room.lastRoundEvent = null;
+    room.lastLotteryResult = null;
     room.actionFeed = [];
     room.currentTime = buildClockPayload(initialGameState);
     lastSeenCardEventId = null;
     lastSeenRoundEventId = null;
+    lastSeenLotteryResultId = null;
     seenFeedIds = {};
     localFallbackFeed = [];
     localFallbackTime = room.currentTime;
@@ -923,6 +942,49 @@
       return ctx.api
         .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
           lastRoundEvent: ev
+        })
+        .then(function () {
+          return ev;
+        });
+    });
+  }
+
+  function broadcastLotteryResult(lotPayload) {
+    if (!lotPayload) return Promise.resolve(null);
+    var lotId =
+      lotPayload.id ||
+      'lot_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    var ev = sanitizeForFirebase(
+      Object.assign({}, lotPayload, {
+        id: lotId,
+        senderId: session.myPlayerId || 'local',
+        ts: Number(lotPayload.ts) || Date.now()
+      })
+    );
+
+    handleIncomingLotteryResult(ev);
+
+    if (!session.roomCode || !session.roomData) {
+      return Promise.resolve(ev);
+    }
+
+    session.roomData.lastLotteryResult = ev;
+    if (session.mode === 'local') {
+      writeLocalRoom(session.roomCode, session.roomData);
+      if (channel) {
+        try {
+          channel.postMessage({ type: 'lottery_result', roomCode: session.roomCode, lotteryResult: ev });
+        } catch (e) {
+          // Ignore postMessage failure
+        }
+      }
+      return Promise.resolve(ev);
+    }
+
+    return ensureFirebase().then(function (ctx) {
+      return ctx.api
+        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+          lastLotteryResult: ev
         })
         .then(function () {
           return ev;
@@ -1063,6 +1125,7 @@
     lastSeenMoveSeq = 0;
     lastSeenCardEventId = null;
     lastSeenRoundEventId = null;
+    lastSeenLotteryResultId = null;
     seenFeedIds = {};
     localFallbackFeed = [];
     localFallbackTime = null;
@@ -1075,13 +1138,14 @@
     };
   }
 
-  function subscribe(onRoomUpdate, onRemoteMove, onCardEvent, onFeedUpdate, onTimeUpdate, onRoundEvent) {
+  function subscribe(onRoomUpdate, onRemoteMove, onCardEvent, onFeedUpdate, onTimeUpdate, onRoundEvent, onLotteryResult) {
     listeners.onRoomUpdate = onRoomUpdate || null;
     listeners.onRemoteMove = onRemoteMove || null;
     listeners.onCardEvent = onCardEvent || null;
     listeners.onFeedUpdate = onFeedUpdate || null;
     listeners.onTimeUpdate = onTimeUpdate || null;
     listeners.onRoundEvent = onRoundEvent || null;
+    listeners.onLotteryResult = onLotteryResult || null;
   }
 
   function getSession() {
@@ -1123,6 +1187,7 @@
     broadcastMove: broadcastMove,
     broadcastCardEvent: broadcastCardEvent,
     broadcastRoundEvent: broadcastRoundEvent,
+    broadcastLotteryResult: broadcastLotteryResult,
     pushActionFeed: pushActionFeed,
     getActionFeed: getActionFeed,
     syncRoomTime: syncRoomTime,

@@ -28,6 +28,13 @@
     RENT_DEBT_HAPPY_PENALTY: 20,
     RENT_GARNISH_RATE: 0.30,
     LOTTERY_TICKET_PRICE: 200,
+    LOTTERY_TWO_DIGIT_PRICE: 100,
+    LOTTERY_MAX_TICKETS_PER_DRAW: 3,
+    LOTTERY_EXACT_PRIZE: 3000,
+    LOTTERY_EXACT_HAPPY: 25,
+    LOTTERY_REVERSE_PRIZE: 500,
+    LOTTERY_REVERSE_HAPPY: 10,
+    LOTTERY_MISS_HAPPY_PENALTY: 5,
     JOB_EXP_PER_SHIFT: 25,
     JOB_PROMO_PAY_BONUS: 0.15,
     HOSPITAL_BILL: 1200,
@@ -241,6 +248,7 @@
       completedQuestIds: [],
       questsDoneCount: 0,
       lotteryUsedThisWeek: false,
+      lotteryTickets: [],
       totalEarned: 0
     };
   }
@@ -451,6 +459,8 @@
       foodFestivalDiscount: 0,
       lastRoundEvent: null,
       pendingRoundEvent: null,
+      lastLotteryResult: null,
+      pendingLotteryResult: null,
       pendingLifeTwist: null,
       lastBotLifeTwist: null,
       lastTurnDrawResult: null,
@@ -800,6 +810,165 @@
     syncGameClockFromActivePlayer(gameState, actor);
   }
 
+  function normalizeLotteryNumber(raw) {
+    if (raw === null || raw === undefined) return null;
+    var s = String(raw).trim();
+    if (!/^\d{1,2}$/.test(s)) return null;
+    var num = parseInt(s, 10);
+    if (isNaN(num) || num < 0 || num > 99) return null;
+    return (num < 10 ? '0' : '') + num;
+  }
+
+  function randomLotteryNumber() {
+    var n = Math.floor(Math.random() * 100);
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function drawCityLottery(gameState, winningNumberOverride) {
+    if (!gameState || !Array.isArray(gameState.players) || gameState.players.length === 0) {
+      return null;
+    }
+    var roundNum = gameState.roundCount || 3;
+    var winningNum =
+      winningNumberOverride !== undefined && winningNumberOverride !== null
+        ? normalizeLotteryNumber(winningNumberOverride)
+        : null;
+
+    var pool = [];
+    var anyLuckyMu = false;
+    gameState.players.forEach(function (pl) {
+      if (!pl) return;
+      var tList = Array.isArray(pl.lotteryTickets) ? pl.lotteryTickets : [];
+      if (tList.length > 0 && pl.backgroundId === 'lucky_mu') anyLuckyMu = true;
+      var w = 1 + (Number(pl.luck) || 0) * 0.03 + (pl.backgroundId === 'lucky_mu' ? 1.0 : 0);
+      tList.forEach(function (num) {
+        var norm = normalizeLotteryNumber(num);
+        if (norm) pool.push({ num: norm, weight: w });
+      });
+    });
+
+    if (!winningNum) {
+      if (pool.length > 0) {
+        var totalW = pool.reduce(function (acc, it) {
+          return acc + it.weight;
+        }, 0);
+        var pickWeightedTicket = function () {
+          var r = Math.random() * totalW;
+          var acc = 0;
+          for (var k = 0; k < pool.length; k++) {
+            acc += pool[k].weight;
+            if (r <= acc) return pool[k].num;
+          }
+          return pool[0].num;
+        };
+        var exactBoost = Math.min(0.35, 0.22 + (anyLuckyMu ? 0.08 : 0));
+        var roll = Math.random();
+        if (roll < exactBoost) {
+          winningNum = pickWeightedTicket();
+        } else if (roll < exactBoost + 0.12) {
+          var chosenT = pickWeightedTicket();
+          winningNum = chosenT[1] + chosenT[0];
+        } else {
+          winningNum = randomLotteryNumber();
+        }
+      } else {
+        winningNum = randomLotteryNumber();
+      }
+    }
+
+    var reversedNum = winningNum[1] + winningNum[0];
+    var hasPalindrome = winningNum[0] === winningNum[1];
+    var hasAnyWinner = false;
+    var hasAnyBuyer = false;
+
+    var playerResults = gameState.players.map(function (pl) {
+      var rawTickets = Array.isArray(pl.lotteryTickets)
+        ? pl.lotteryTickets.slice()
+        : pl.lotteryTickets
+        ? Object.values(pl.lotteryTickets)
+        : [];
+      var tickets = rawTickets
+        .map(function (t) {
+          return normalizeLotteryNumber(t);
+        })
+        .filter(Boolean);
+
+      if (tickets.length === 0) {
+        pl.lotteryTickets = [];
+        return {
+          playerId: pl.id,
+          playerName: pl.name,
+          playerColor: pl.appearance && pl.appearance.bgColor ? pl.appearance.bgColor : 'blue',
+          tickets: [],
+          status: 'none',
+          prize: 0,
+          happyDelta: 0,
+          label: 'ไม่ได้ซื้อหวยงวดนี้'
+        };
+      }
+
+      hasAnyBuyer = true;
+      var exactCount = 0;
+      var reverseCount = 0;
+      tickets.forEach(function (t) {
+        if (t === winningNum) exactCount++;
+        else if (!hasPalindrome && t === reversedNum) reverseCount++;
+      });
+
+      var prize = 0;
+      var happyDelta = 0;
+      var status = 'miss';
+      var label = 'กินแห้วไปตามระเบียบ! (ความสุข -' + CONSTANTS.LOTTERY_MISS_HAPPY_PENALTY + '%)';
+
+      if (exactCount > 0 || reverseCount > 0) {
+        hasAnyWinner = true;
+        prize =
+          exactCount * CONSTANTS.LOTTERY_EXACT_PRIZE +
+          reverseCount * CONSTANTS.LOTTERY_REVERSE_PRIZE;
+        happyDelta =
+          exactCount * CONSTANTS.LOTTERY_EXACT_HAPPY +
+          reverseCount * CONSTANTS.LOTTERY_REVERSE_HAPPY;
+        pl.cash = (pl.cash || 0) + prize;
+        pl.totalEarned = (pl.totalEarned || 0) + prize;
+        pl.happiness = clamp((pl.happiness || 55) + happyDelta, 0, 100);
+        status = exactCount > 0 ? 'exact' : 'reverse';
+        label =
+          exactCount > 0
+            ? 'ถูกรางวัลตรงเลข! +฿' + prize.toLocaleString('en-US') + ' (สุข +' + happyDelta + '%)'
+            : 'ถูกเลขกลับ! รับปลอบใจ +฿' + prize.toLocaleString('en-US') + ' (สุข +' + happyDelta + '%)';
+      } else {
+        happyDelta = -CONSTANTS.LOTTERY_MISS_HAPPY_PENALTY;
+        pl.happiness = clamp((pl.happiness || 55) - CONSTANTS.LOTTERY_MISS_HAPPY_PENALTY, 0, 100);
+      }
+
+      // ล้างสลากของงวดเก่าทิ้งทุกคนเพื่อเริ่มงวดใหม่
+      pl.lotteryTickets = [];
+
+      return {
+        playerId: pl.id,
+        playerName: pl.name,
+        playerColor: pl.appearance && pl.appearance.bgColor ? pl.appearance.bgColor : 'blue',
+        tickets: tickets,
+        status: status,
+        prize: prize,
+        happyDelta: happyDelta,
+        label: label
+      };
+    });
+
+    return {
+      id: 'lot_' + roundNum + '_' + winningNum + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      roundCount: roundNum,
+      winningNumber: winningNum,
+      reversedNumber: reversedNum,
+      hasAnyWinner: hasAnyWinner,
+      hasAnyBuyer: hasAnyBuyer,
+      sound: hasAnyWinner ? 'victory' : 'alert',
+      results: playerResults,
+      ts: Date.now()
+    };
+  }
+
   function triggerRoundCityEvent(gameState, eventIdOverride) {
     if (!gameState || !Array.isArray(gameState.players) || gameState.players.length === 0) {
       return null;
@@ -808,48 +977,12 @@
     var chosenType = eventIdOverride;
     if (!chosenType) {
       var r = Math.random();
-      if (r < 0.40) chosenType = 'city_lottery';
-      else if (r < 0.60) chosenType = 'city_relief';
-      else if (r < 0.80) chosenType = 'city_food_fest';
+      if (r < 0.34) chosenType = 'city_relief';
+      else if (r < 0.67) chosenType = 'city_food_fest';
       else chosenType = 'city_utility_hike';
     }
 
     var evId = 're_' + roundNum + '_' + chosenType + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-
-    if (chosenType === 'city_lottery') {
-      var totalWeight = 0;
-      var weights = gameState.players.map(function (pl) {
-        var w = 1 + (Number(pl.luck) || 0) * 0.05 + (pl.backgroundId === 'lucky_mu' ? 0.8 : 0);
-        totalWeight += w;
-        return w;
-      });
-      var roll = Math.random() * Math.max(0.01, totalWeight);
-      var acc = 0;
-      var winner = gameState.players[0];
-      for (var i = 0; i < gameState.players.length; i++) {
-        acc += weights[i];
-        if (roll <= acc) {
-          winner = gameState.players[i];
-          break;
-        }
-      }
-      var prize = (15 + Math.floor(Math.random() * 16)) * 100; // 1,500 - 3,000 บาท
-      winner.cash = (winner.cash || 0) + prize;
-      winner.totalEarned = (winner.totalEarned || 0) + prize;
-      return {
-        id: evId,
-        type: 'city_lottery',
-        roundCount: roundNum,
-        icon: 'lottery',
-        tone: 'gold',
-        sound: 'victory',
-        winnerId: winner.id,
-        winnerName: winner.name,
-        prize: prize,
-        title: 'ประกาศผลสลากประจำรอบที่ ' + roundNum + '!',
-        subtitle: winner.name + ' ดวงมหาเฮงถูกรางวัลรับเงินสดทันที +฿' + prize.toLocaleString('en-US') + '!'
-      };
-    }
 
     if (chosenType === 'city_relief') {
       gameState.players.forEach(function (pl) {
@@ -904,13 +1037,20 @@
     var nextIdx = ((Number(gameState.currentPlayerIndex) || 0) + 1) % gameState.players.length;
     gameState.currentPlayerIndex = nextIdx;
     gameState.pendingRoundEvent = null;
+    gameState.pendingLotteryResult = null;
     if (nextIdx === 0) {
       gameState.roundNumber = (gameState.roundNumber || 1) + 1;
       gameState.roundCount = (gameState.roundCount || 0) + 1;
       gameState.totalDays = (gameState.totalDays || 1) + 1;
       gameState.foodFestivalDiscount = 0;
 
-      if (gameState.roundCount === 1 || gameState.roundCount % 3 === 0) {
+      if (gameState.roundCount > 0 && gameState.roundCount % 3 === 0) {
+        var lottoRes = drawCityLottery(gameState);
+        if (lottoRes) {
+          gameState.lastLotteryResult = lottoRes;
+          gameState.pendingLotteryResult = lottoRes;
+        }
+      } else if (gameState.roundCount === 1) {
         var roundEv = triggerRoundCityEvent(gameState);
         if (roundEv) {
           gameState.lastRoundEvent = roundEv;
@@ -976,6 +1116,8 @@
     if (typeof gs.foodFestivalDiscount !== 'number') gs.foodFestivalDiscount = 0;
     if (gs.lastRoundEvent === undefined) gs.lastRoundEvent = null;
     if (gs.pendingRoundEvent === undefined) gs.pendingRoundEvent = null;
+    if (gs.lastLotteryResult === undefined) gs.lastLotteryResult = null;
+    if (gs.pendingLotteryResult === undefined) gs.pendingLotteryResult = null;
     if (gs.pendingLifeTwist === undefined) gs.pendingLifeTwist = null;
     if (gs.lastBotLifeTwist === undefined) gs.lastBotLifeTwist = null;
     if (!Array.isArray(gs.players)) {
@@ -988,6 +1130,7 @@
       if (!Array.isArray(actor.actionCards)) actor.actionCards = actor.actionCards ? Object.values(actor.actionCards) : [];
       if (!Array.isArray(actor.cards)) actor.cards = actor.cards ? Object.values(actor.cards) : [];
       if (!Array.isArray(actor.statuses)) actor.statuses = actor.statuses ? Object.values(actor.statuses) : [];
+      if (!Array.isArray(actor.lotteryTickets)) actor.lotteryTickets = actor.lotteryTickets ? Object.values(actor.lotteryTickets) : [];
       if (actor.ateFoodToday === undefined) actor.ateFoodToday = false;
       if (actor.workedToday === undefined) actor.workedToday = false;
       if (!Array.isArray(actor.pets)) actor.pets = actor.pets ? Object.values(actor.pets) : [];
@@ -1045,6 +1188,8 @@
       return {
         open: true,
         hoursText: '00:00 - 24:00',
+        shortHours: '24 ชม.',
+        shortBadge: '24 ชม.',
         counterOpen: true,
         atmOpen: true,
         fulltimeOpen: true,
@@ -1054,7 +1199,7 @@
         morningFoodOpen: true,
         isGateLocked: false,
         mode: 'open',
-        badge: 'เปิด 24 ชม.',
+        badge: '24 ชม.',
         detail: 'เปิดให้บริการ 24 ชั่วโมงทุกวัน'
       };
     }
@@ -1066,8 +1211,10 @@
       return {
         open: mooOpen,
         hoursText: '17:00 - 24:00',
+        shortHours: '17:00-24:00',
+        shortBadge: mooOpen ? 'เปิด' : 'ปิด 17:00-24:00',
         mode: mooOpen ? 'open' : 'closed',
-        badge: mooOpen ? 'เปิดอยู่' : 'ปิดทำการ (เปิด 17:00 - 24:00)',
+        badge: mooOpen ? 'เปิด' : 'ปิด 17:00-24:00',
         detail: mooOpen ? 'เปิดให้บริการ 17:00 - 24:00 น.' : 'ปิดทำการ (เปิด 17:00 - 24:00 น.)'
       };
     }
@@ -1076,10 +1223,12 @@
       return {
         open: true,
         hoursText: '00:00 - 24:00',
+        shortHours: '24 ชม.',
+        shortBadge: '24 ชม.',
         nightMarketOpen: true,
         morningFoodOpen: true,
         mode: 'open',
-        badge: 'เปิด 24 ชม.',
+        badge: '24 ชม.',
         detail: 'เปิดให้บริการตลอด 24 ชม. (00:00 - 24:00 น.)'
       };
     }
@@ -1089,10 +1238,12 @@
       return {
         open: bankOpen,
         hoursText: '08:30 - 15:30',
+        shortHours: '08:30-15:30',
+        shortBadge: bankOpen ? 'เปิด' : 'ปิด 08:30-15:30',
         counterOpen: bankOpen,
         atmOpen: bankOpen,
         mode: bankOpen ? 'open' : 'closed',
-        badge: bankOpen ? 'เปิดอยู่' : 'ปิดทำการ (เปิด 08:30 - 15:30)',
+        badge: bankOpen ? 'เปิด' : 'ปิด 08:30-15:30',
         detail: bankOpen ? 'เปิดให้บริการ 08:30 - 15:30 น.' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)'
       };
     }
@@ -1102,8 +1253,10 @@
       return {
         open: uniOpen,
         hoursText: '08:00 - 17:00',
+        shortHours: '08:00-17:00',
+        shortBadge: uniOpen ? 'เปิด' : 'ปิด 08:00-17:00',
         mode: uniOpen ? 'open' : 'closed',
-        badge: uniOpen ? 'เปิดอยู่' : 'ปิดทำการ (เปิด 08:00 - 17:00)',
+        badge: uniOpen ? 'เปิด' : 'ปิด 08:00-17:00',
         detail: uniOpen ? 'เปิดสอน 08:00 - 17:00 น.' : 'ปิดทำการ (เปิด 08:00 - 17:00 น.)'
       };
     }
@@ -1113,11 +1266,13 @@
       return {
         open: jobOpen,
         hoursText: '08:00 - 17:00',
+        shortHours: '08:00-17:00',
+        shortBadge: jobOpen ? 'เปิด' : 'ปิด 08:00-17:00',
         fulltimeOpen: jobOpen,
         parttimeOpen: jobOpen,
         isLateForFulltime: false,
         mode: jobOpen ? 'open' : 'closed',
-        badge: jobOpen ? 'เปิดอยู่' : 'ปิดทำการ (เปิด 08:00 - 17:00)',
+        badge: jobOpen ? 'เปิด' : 'ปิด 08:00-17:00',
         detail: jobOpen ? 'เปิดให้บริการ 08:00 - 17:00 น.' : 'ปิดทำการ (เปิด 08:00 - 17:00 น.)'
       };
     }
@@ -1127,8 +1282,10 @@
       return {
         open: mallOpen,
         hoursText: '10:00 - 22:00',
+        shortHours: '10:00-22:00',
+        shortBadge: mallOpen ? 'เปิด' : 'ปิด 10:00-22:00',
         mode: mallOpen ? 'open' : 'closed',
-        badge: mallOpen ? 'เปิดอยู่' : 'ปิดทำการ (เปิด 10:00 - 22:00)',
+        badge: mallOpen ? 'เปิด' : 'ปิด 10:00-22:00',
         detail: mallOpen ? 'เปิดให้บริการ 10:00 - 22:00 น.' : 'ปิดทำการ (เปิด 10:00 - 22:00 น.)'
       };
     }
@@ -1137,9 +1294,11 @@
       return {
         open: true,
         hoursText: '00:00 - 24:00',
+        shortHours: '24 ชม.',
+        shortBadge: '24 ชม.',
         isGateLocked: false,
         mode: 'open',
-        badge: 'เปิด 24 ชม.',
+        badge: '24 ชม.',
         detail: 'หอพักเปิดให้บริการตลอด 24 ชม.'
       };
     }
@@ -1147,8 +1306,10 @@
     return {
       open: true,
       hoursText: '00:00 - 24:00',
+      shortHours: '24 ชม.',
+      shortBadge: '24 ชม.',
       mode: 'open',
-      badge: 'เปิด 24 ชม.',
+      badge: '24 ชม.',
       detail: 'เปิดให้บริการตลอด 24 ชม.'
     };
   }
@@ -2406,6 +2567,66 @@
       };
     }
 
+    if (actionType === 'buy_lottery_ticket') {
+      if (actor.location !== 'market' && actor.location !== 'mall') {
+        return { ok: false, error: 'สลากกินแบ่งวางขายเฉพาะที่ตลาดโต้รุ่งและห้างสรรพสินค้า' };
+      }
+      if (!locStatus.open) {
+        return { ok: false, error: locStatus.detail || 'ร้านค้าปิดทำการ' };
+      }
+      actor.lotteryTickets = Array.isArray(actor.lotteryTickets)
+        ? actor.lotteryTickets
+        : actor.lotteryTickets
+        ? Object.values(actor.lotteryTickets)
+        : [];
+      if (actor.lotteryTickets.length >= CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW) {
+        return {
+          ok: false,
+          error:
+            'ซื้อสลากครบสูงสุด ' +
+            CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW +
+            ' ใบต่อ 1 งวดแล้ว! รอประกาศผลทุก ๆ 3 รอบ'
+        };
+      }
+      var ticketPrice = CONSTANTS.LOTTERY_TWO_DIGIT_PRICE;
+      if (actor.cash < ticketPrice) {
+        return { ok: false, error: 'เงินสดไม่พอซื้อสลากกินแบ่ง (ต้องการ ฿' + ticketPrice + ')' };
+      }
+      var chosenNum =
+        payload === null || payload === undefined || String(payload).trim() === ''
+          ? randomLotteryNumber()
+          : normalizeLotteryNumber(payload);
+      if (!chosenNum) {
+        return { ok: false, error: 'กรุณาเลือกเลขท้าย 2 ตัว (00 - 99)' };
+      }
+
+      var ticketClock = advanceActorClock(actor, 30, 1);
+      actor.cash -= ticketPrice;
+      actor.lotteryTickets.push(chosenNum);
+      var qTicket = advanceQuest(actor, 'buy_lottery');
+      if (gameState) syncGameClockFromPlayer(gameState, actor);
+      return {
+        ok: true,
+        sound: 'cash',
+        ticketNumber: chosenNum,
+        ticketCount: actor.lotteryTickets.length,
+        passedOut: Boolean(ticketClock.passedOut),
+        hitCutoff: Boolean(ticketClock.hitCutoff),
+        weeklyNotes: ticketClock.weeklyNotes,
+        questCompleted: qTicket,
+        message:
+          'ซื้อสลากเลขท้าย 2 ตัว "' +
+          chosenNum +
+          '" สำเร็จ! (-฿' +
+          ticketPrice +
+          ' • งวดนี้มี ' +
+          actor.lotteryTickets.length +
+          '/' +
+          CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW +
+          ' ใบ)'
+      };
+    }
+
     if (actionType === 'use_inhaler') {
       if ((actor.herbalInhalers || 0) <= 0) {
         return { ok: false, error: 'คุณไม่มียาดมสมุนไพรเหลือแล้ว' };
@@ -3085,6 +3306,9 @@
     hasStatus: hasStatus,
     addStatus: addStatus,
     removeStatus: removeStatus,
+    normalizeLotteryNumber: normalizeLotteryNumber,
+    randomLotteryNumber: randomLotteryNumber,
+    drawCityLottery: drawCityLottery,
     triggerRoundCityEvent: triggerRoundCityEvent,
     getTravelInfo: getTravelInfo,
     getTravelCost: getTravelCost,

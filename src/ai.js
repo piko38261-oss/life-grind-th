@@ -386,6 +386,32 @@
         }
       }
 
+      // 9.5 ซื้อสลากกินแบ่ง 2 ตัวลุ้นงวด 3 รอบที่ตลาดโต้รุ่ง
+      var aiTickets = Array.isArray(ai.lotteryTickets) ? ai.lotteryTickets : [];
+      var mktLottoStat = State.getLocationStatus('market', arrMin, curDay);
+      if (
+        aiTickets.length < 1 &&
+        mktLottoStat.open &&
+        ai.cash >= 600 + reserveForRent &&
+        ai.energy >= 25 &&
+        Math.random() < (aiStyle === 'gambler' ? 0.65 : 0.35)
+      ) {
+        var aiPick = State.randomLotteryNumber ? State.randomLotteryNumber() : '28';
+        if (
+          moveAndAct(
+            ai,
+            'market',
+            'buy_lottery_ticket',
+            aiPick,
+            logs,
+            'แวะแผงตลาดโต้รุ่งเสี่ยงดวงซื้อหวยเลขเด็ด "' + aiPick + '" (-฿100)',
+            tracker
+          )
+        ) {
+          continue;
+        }
+      }
+
       // 9. เติมความสุขที่ร้านหมูกระทะ (16:30-23:30 น.)
       var goals = State.getGoals(ai, gameState);
       var happyFloor = aiStyle === 'gambler' ? 62 : 50;

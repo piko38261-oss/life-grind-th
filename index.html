@@ -22,7 +22,7 @@
     href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./src/styles.css?v=24" />
+  <link rel="stylesheet" href="./src/styles.css?v=26" />
 </head>
 <body>
   <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
@@ -68,6 +68,7 @@
           <span id="topbar-clock-text">วันที่ 1 (วันจันทร์) • 08:00 น.</span>
         </div>
         <div id="topbar-status-badges" class="topbar-status-badges" aria-label="สถานะผิดปกติ"></div>
+        <div id="topbar-lottery-pill" class="topbar-lottery-pill hidden" title="สลากกินแบ่งที่ถือในงวดนี้"></div>
         <span id="topbar-room-badge" class="topbar-room-badge">LOCAL</span>
         <div id="topbar-turn-queue" class="topbar-turn-queue" aria-label="ลำดับคิวผู้เล่น"></div>
         <button id="btn-savings" class="btn-cap btn-cap-savings" type="button" title="ส่องเงินเก็บเพื่อนในห้อง">
@@ -79,7 +80,7 @@
         </button>
         <button id="btn-open-current-loc" class="btn-cap btn-cap-gold" type="button">
           <span class="ci" data-comic-icon="door" data-icon-size="16"></span>
-          <span>เข้า <strong id="topbar-current-loc">หอพักป้าสมร</strong></span>
+          <span>เข้า <strong id="topbar-current-loc">หอพักป้าสมร (24 ชม.)</strong></span>
         </button>
       </div>
     </header>
@@ -769,7 +770,7 @@
       </div>
 
       <div class="lobby-version-bar">
-        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.5</span>
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.7</span>
       </div>
     </div>
   </div>
@@ -968,6 +969,51 @@
     </div>
   </div>
 
+  <!-- Modal เลือกซื้อสลากกินแบ่ง 2 ตัว (฿100/ใบ, สูงสุด 3 ใบ/งวด) -->
+  <div id="modal-lottery-picker" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="lottery-picker-title">
+    <div class="comic-modal modal-lottery-picker-window">
+      <div class="comic-modal-head">
+        <h2>
+          <span class="ci" data-comic-icon="lottery" data-icon-size="22"></span>
+          <span id="lottery-picker-title">ซื้อสลากกินแบ่งรัฐบาล (฿100/ใบ)</span>
+        </h2>
+        <button class="btn-comic-close" data-close-modal="modal-lottery-picker" type="button">X</button>
+      </div>
+      <div class="modal-body lottery-picker-body">
+        <p id="lottery-picker-meta" class="lottery-picker-meta"></p>
+        <div id="lottery-picker-owned" class="lottery-picker-owned"></div>
+        <div class="lottery-input-row">
+          <label class="lottery-input-label" for="lottery-number-input">เลขท้าย 2 ตัว (00 - 99):</label>
+          <input
+            id="lottery-number-input"
+            class="lottery-digit-input"
+            type="text"
+            inputmode="numeric"
+            maxlength="2"
+            placeholder="00-99"
+            autocomplete="off"
+          />
+          <button id="btn-lottery-random" class="btn-comic btn-comic-cyan" type="button">
+            <span class="ci" data-comic-icon="sparkle" data-icon-size="16"></span>
+            <span>สุ่มเลขเด็ด</span>
+          </button>
+        </div>
+        <div class="lottery-payout-note">
+          ตรง 2 ตัว: <strong>+฿3,000</strong> (สุข +25%) • เลขกลับ: <strong>+฿500</strong> (สุข +10%) • ออกผลทุก ๆ 3 รอบ
+        </div>
+        <div class="lottery-picker-actions">
+          <button id="btn-lottery-buy-confirm" class="btn-comic btn-comic-gold" type="button">
+            <span class="ci" data-comic-icon="lottery" data-icon-size="18"></span>
+            <span>ซื้อสลากใบนี้ (-฿100 • 30 นาที)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Comic Lottery Result Announcement Overlay (5 Seconds, All Devices) -->
+  <div id="lottery-result-overlay" class="lottery-result-overlay hidden" role="dialog" aria-modal="false" aria-live="assertive"></div>
+
   <!-- Scripts (เรียงลำดับตาม dependency) -->
   <script src="./src/data/locations.js?v=19"></script>
   <script src="./src/data/education.js?v=15"></script>
@@ -979,10 +1025,10 @@
   <script src="./src/avatar.js?v=15"></script>
   <script src="./src/sound.js?v=17"></script>
   <script src="./src/cards.js?v=18"></script>
-  <script src="./src/state.js?v=24"></script>
-  <script src="./src/ai.js?v=23"></script>
-  <script src="./src/multiplayer.js?v=24"></script>
-  <script src="./src/ui.js?v=24"></script>
-  <script src="./src/main.js?v=24"></script>
+  <script src="./src/state.js?v=26"></script>
+  <script src="./src/ai.js?v=25"></script>
+  <script src="./src/multiplayer.js?v=25"></script>
+  <script src="./src/ui.js?v=26"></script>
+  <script src="./src/main.js?v=26"></script>
 </body>
 </html>

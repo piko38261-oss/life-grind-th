@@ -7,6 +7,42 @@
   var activePos = { x: 19, y: 47 };
   var isAnimatingMove = false;
   var animState = { active: false, rafId: null, landingTimer: null, x: 19, y: 47 };
+  var TOWN_MAP_RATIO = 2752 / 1536;
+  var TOWN_MAP_OBJ_X = 0.5;
+  var TOWN_MAP_OBJ_Y = 0.56;
+
+  function projectMapCoord(xPct, yPct, clampMode, boardDims) {
+    var board = !boardDims && typeof document !== 'undefined' ? document.getElementById('town-board') : null;
+    var w = boardDims ? Number(boardDims.w) || 0 : board ? board.clientWidth : 0;
+    var h = boardDims ? Number(boardDims.h) || 0 : board ? board.clientHeight : 0;
+    if (w <= 0 || h <= 0) {
+      return { x: xPct, y: yPct };
+    }
+
+    var boardRatio = w / h;
+    var projX = xPct;
+    var projY = yPct;
+
+    if (boardRatio > TOWN_MAP_RATIO) {
+      var renderH = w / TOWN_MAP_RATIO;
+      var offsetY = (renderH - h) * TOWN_MAP_OBJ_Y;
+      projY = (((yPct / 100) * renderH - offsetY) / h) * 100;
+    } else if (boardRatio < TOWN_MAP_RATIO) {
+      var renderW = h * TOWN_MAP_RATIO;
+      var offsetX = (renderW - w) * TOWN_MAP_OBJ_X;
+      projX = (((xPct / 100) * renderW - offsetX) / w) * 100;
+    }
+
+    if (clampMode === 'hotspot') {
+      projX = Math.max(6, Math.min(94, projX));
+      projY = Math.max(11, Math.min(89, projY));
+    } else if (clampMode === 'pawn') {
+      projX = Math.max(5, Math.min(95, projX));
+      projY = Math.max(18, Math.min(96, projY));
+    }
+
+    return { x: projX, y: projY };
+  }
 
   function syncAnimatingFlag() {
     isAnimatingMove = Boolean(animState.active);
@@ -354,6 +390,27 @@
         .join('');
     }
 
+    var lottoPillEl = document.getElementById('topbar-lottery-pill');
+    if (lottoPillEl) {
+      var viewTickets = Array.isArray(viewPlayer.lotteryTickets) ? viewPlayer.lotteryTickets : [];
+      if (viewTickets.length > 0) {
+        lottoPillEl.classList.remove('hidden');
+        lottoPillEl.innerHTML =
+          '<span class="ci">' +
+          icon('lottery', 13) +
+          '</span><span>หวย: ' +
+          escapeHtml(viewTickets.join(', ')) +
+          ' (' +
+          viewTickets.length +
+          '/' +
+          (State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3) +
+          ')</span>';
+      } else {
+        lottoPillEl.classList.add('hidden');
+        lottoPillEl.innerHTML = '';
+      }
+    }
+
     var curLoc = LifeGrind.DATA.LOCATIONS_MAP[activePlayer.location];
     var curLocStat = State.getLocationStatus(
       activePlayer.location,
@@ -363,7 +420,10 @@
     var topLocEl = document.getElementById('topbar-current-loc');
     var topOpenBtn = document.getElementById('btn-open-current-loc');
     if (topLocEl && curLoc) {
-      topLocEl.textContent = curLocStat.open ? curLoc.name : curLoc.name + ' (ปิดทำการ)';
+      var locHoursShort = curLocStat.open
+        ? curLocStat.shortHours || '24 ชม.'
+        : curLocStat.badge;
+      topLocEl.textContent = curLoc.name + ' (' + locHoursShort + ')';
     }
     if (topOpenBtn) {
       topOpenBtn.disabled = locked || !curLocStat.open;
@@ -731,13 +791,16 @@
       var isHere = activePlayer.location === loc.id;
       var locStat = State.getLocationStatus(loc.id, turnClock.timeMinutes, turnClock.dayOfWeek);
       var costBadge = isHere ? 'อยู่ที่นี่' : travel.label;
-      var alignCls = 'align-' + (loc.labelAlign || 'center');
-      var offsetCls = loc.labelOffsetTop ? ' offset-top' : '';
+      var spotProj = projectMapCoord(loc.pos.x, loc.pos.y, 'hotspot');
 
       var isClosed = !locStat.open;
-      var closedBadgeHtml = isClosed
-        ? '<span class="hotspot-closed-tag">' + escapeHtml(locStat.badge) + '</span>'
-        : '';
+      var statusBadgeText = locStat.shortBadge || locStat.badge || (isClosed ? 'ปิด' : 'เปิด');
+      var statusBadgeHtml =
+        '<span class="hotspot-status-tag ' +
+        (isClosed ? 'is-closed' : 'is-open') +
+        '">' +
+        escapeHtml(statusBadgeText) +
+        '</span>';
 
       html +=
         '<button type="button" class="map-hotspot' +
@@ -746,12 +809,14 @@
         (uiState.hoveredLocationId === loc.id ? ' is-hovered' : '') +
         '" data-move-loc="' +
         loc.id +
+        '" title="' +
+        escapeHtml(loc.name + ' • ' + (locStat.detail || statusBadgeText) + ' (' + costBadge + ')') +
         '" aria-label="' +
-        escapeHtml(loc.name + ' (' + costBadge + ' • ' + locStat.badge + ')') +
+        escapeHtml(loc.name + ' (' + costBadge + ' • ' + statusBadgeText + ')') +
         '" style="left:' +
-        loc.pos.x +
+        spotProj.x.toFixed(2) +
         '%; top:' +
-        loc.pos.y +
+        spotProj.y.toFixed(2) +
         '%; width:' +
         loc.size.w +
         '%; height:' +
@@ -761,35 +826,7 @@
         '<span class="hotspot-pin" aria-hidden="true">' +
         icon(loc.icon, 18) +
         '</span>' +
-        closedBadgeHtml +
-        '<div class="comic-label ' +
-        alignCls +
-        offsetCls +
-        '">' +
-        '<div class="comic-label-top">' +
-        '<span class="comic-title"><span class="ci">' +
-        icon(loc.icon, 16) +
-        '</span> ' +
-        escapeHtml(loc.name) +
-        '</span>' +
-        '<span class="comic-cost">' +
-        escapeHtml(costBadge) +
-        '</span>' +
-        '</div>' +
-        '<div class="comic-sub">' +
-        escapeHtml(loc.subtitle) +
-        '</div>' +
-        '<div class="comic-hours-row">' +
-        '<span class="comic-hours-text">' +
-        escapeHtml(loc.scheduleText || '') +
-        '</span>' +
-        '<span class="status-pill ' +
-        (isClosed ? 'status-pill-closed' : 'status-pill-open') +
-        '">' +
-        escapeHtml(locStat.badge) +
-        '</span>' +
-        '</div>' +
-        '</div>' +
+        statusBadgeHtml +
         '</button>';
     });
     if (nodesWrap) {
@@ -860,13 +897,14 @@
       activePos.y = ay;
       animState.x = ax;
       animState.y = ay;
-      activeAv.style.left = ax + '%';
-      activeAv.style.top = ay + '%';
+      var aProj = projectMapCoord(ax, ay, 'pawn');
+      activeAv.style.left = aProj.x.toFixed(2) + '%';
+      activeAv.style.top = aProj.y.toFixed(2) + '%';
       activeAv.classList.remove('is-running');
       activeAv.classList.add('is-idle');
       if (groundRing) {
-        groundRing.style.left = ax + '%';
-        groundRing.style.top = ay + '%';
+        groundRing.style.left = aProj.x.toFixed(2) + '%';
+        groundRing.style.top = aProj.y.toFixed(2) + '%';
       }
     }
   }
@@ -1007,11 +1045,12 @@
         animState.y = finalPt.y;
         activePos.x = finalPt.x;
         activePos.y = finalPt.y;
-        el.style.left = finalPt.x + '%';
-        el.style.top = finalPt.y + '%';
+        var finalProj = projectMapCoord(finalPt.x, finalPt.y, 'pawn');
+        el.style.left = finalProj.x.toFixed(2) + '%';
+        el.style.top = finalProj.y.toFixed(2) + '%';
         if (groundRing) {
-          groundRing.style.left = finalPt.x + '%';
-          groundRing.style.top = finalPt.y + '%';
+          groundRing.style.left = finalProj.x.toFixed(2) + '%';
+          groundRing.style.top = finalProj.y.toFixed(2) + '%';
         }
         animState.rafId = null;
         setSpriteMoving(actor, false);
@@ -1058,16 +1097,17 @@
       animState.y = cy;
       activePos.x = cx;
       activePos.y = cy;
-      el.style.left = cx.toFixed(2) + '%';
-      el.style.top = cy.toFixed(2) + '%';
+      var stepProj = projectMapCoord(cx, cy, 'pawn');
+      el.style.left = stepProj.x.toFixed(2) + '%';
+      el.style.top = stepProj.y.toFixed(2) + '%';
       if (groundRing) {
-        groundRing.style.left = cx.toFixed(2) + '%';
-        groundRing.style.top = cy.toFixed(2) + '%';
+        groundRing.style.left = stepProj.x.toFixed(2) + '%';
+        groundRing.style.top = stepProj.y.toFixed(2) + '%';
       }
 
       if (now - lastDustTs >= 130) {
         lastDustTs = now;
-        spawnDustPuff(cx, cy, wasFacingLeft);
+        spawnDustPuff(stepProj.x, stepProj.y, wasFacingLeft);
       }
 
       if (now - lastStepSfxTs >= stepIntervalMs) {
@@ -1454,6 +1494,43 @@
         ctaIcon: locStat.open ? 'status_sandals' : 'lock',
         ctaLabel: locStat.open ? 'ซื้อรองเท้าใหม่ (-฿' + sandalsMktPrice + ')' : 'ปิดทำการ',
         disabled: !locStat.open || p.cash < sandalsMktPrice
+      });
+
+      var mktTickets = Array.isArray(p.lotteryTickets) ? p.lotteryTickets : [];
+      var mktMaxTickets = State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3;
+      var mktTicketPrice = State.CONSTANTS.LOTTERY_TWO_DIGIT_PRICE || 100;
+      var mktTicketsFull = mktTickets.length >= mktMaxTickets;
+      marketItems.push({
+        key: 'mkt_lottery_2d',
+        icon: 'lottery',
+        name: 'ซื้อสลากกินแบ่ง (฿' + mktTicketPrice + '/ใบ)',
+        shortDesc: 'เลือกเลขท้าย 2 ตัว (00-99) หรือสุ่มเลขเด็ด ลุ้นผลทุก ๆ 3 รอบ! (ถือได้ ' + mktTickets.length + '/' + mktMaxTickets + ' ใบ)',
+        badgeText: mktTicketsFull
+          ? 'ครบ ' + mktTickets.length + '/' + mktMaxTickets + ' ใบ'
+          : !locStat.open
+          ? 'ปิดทำการ'
+          : '-฿' + mktTicketPrice,
+        badgeIcon: mktTicketsFull ? 'check' : !locStat.open ? 'lock' : 'lottery',
+        badgeType: mktTicketsFull ? 'owned' : !locStat.open ? 'time' : 'money',
+        effects: [
+          { icon: 'trophy', text: 'ตรงเลข 2 ตัว: +฿3,000 (สุข +25%)', tone: 'good' },
+          { icon: 'cash', text: 'เลขกลับ: +฿500 (สุข +10%)', tone: 'good' },
+          { icon: 'clock', text: 'ใช้เวลา 30 นาที / ใบ', tone: 'time' }
+        ],
+        requirements: [
+          { ok: locStat.open, text: 'เปิดให้บริการ' },
+          { ok: !mktTicketsFull, text: 'ซื้อได้สูงสุด ' + mktMaxTickets + ' ใบ/งวด (' + mktTickets.length + '/' + mktMaxTickets + ')' },
+          { ok: p.cash >= mktTicketPrice, text: 'เงินสดพอ (฿' + mktTicketPrice + ')' }
+        ],
+        actionType: 'open_lottery_picker',
+        payload: null,
+        ctaIcon: mktTicketsFull ? 'check' : !locStat.open ? 'lock' : 'lottery',
+        ctaLabel: mktTicketsFull
+          ? 'ซื้อครบ 3 ใบแล้ว (รอประกาศผล)'
+          : !locStat.open
+          ? 'ปิดทำการ'
+          : 'เลือกเลขท้าย 2 ตัว (-฿' + mktTicketPrice + ')',
+        disabled: !locStat.open || mktTicketsFull || p.cash < mktTicketPrice
       });
 
       return [{ id: 'market_food', icon: 'noodle', label: 'ของกิน & เสบียง', items: marketItems }];
@@ -2036,7 +2113,45 @@
           ctaIcon: locStat.open ? 'status_sandals' : 'lock',
           ctaLabel: locStat.open ? 'ซื้อรองเท้าใหม่ (-฿' + State.getEffectivePrice(150, gameState) + ')' : 'ห้างปิด',
           disabled: !locStat.open || p.cash < State.getEffectivePrice(150, gameState)
-        }
+        },
+        (function () {
+          var mallTickets = Array.isArray(p.lotteryTickets) ? p.lotteryTickets : [];
+          var mallMaxTickets = State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3;
+          var mallTicketPrice = State.CONSTANTS.LOTTERY_TWO_DIGIT_PRICE || 100;
+          var mallTicketsFull = mallTickets.length >= mallMaxTickets;
+          return {
+            key: 'mall_lottery_2d',
+            icon: 'lottery',
+            name: 'ซื้อสลากกินแบ่ง (฿' + mallTicketPrice + '/ใบ)',
+            shortDesc: 'เลือกเลขท้าย 2 ตัว (00-99) หรือสุ่มเลขเด็ด ลุ้นออกรางวัลทุก ๆ 3 รอบ! (' + mallTickets.length + '/' + mallMaxTickets + ' ใบ)',
+            badgeText: mallTicketsFull
+              ? 'ครบ ' + mallTickets.length + '/' + mallMaxTickets + ' ใบ'
+              : !locStat.open
+              ? 'ห้างปิด'
+              : '-฿' + mallTicketPrice,
+            badgeIcon: mallTicketsFull ? 'check' : !locStat.open ? 'lock' : 'lottery',
+            badgeType: mallTicketsFull ? 'owned' : !locStat.open ? 'time' : 'money',
+            effects: [
+              { icon: 'trophy', text: 'ตรงเลข 2 ตัว: +฿3,000 (สุข +25%)', tone: 'good' },
+              { icon: 'cash', text: 'เลขกลับ: +฿500 (สุข +10%)', tone: 'good' },
+              { icon: 'clock', text: 'ใช้เวลา 30 นาที / ใบ', tone: 'time' }
+            ],
+            requirements: [
+              { ok: locStat.open, text: 'ห้างเปิด 10:00 - 22:00 น.' },
+              { ok: !mallTicketsFull, text: 'ซื้อได้สูงสุด ' + mallMaxTickets + ' ใบ/งวด (' + mallTickets.length + '/' + mallMaxTickets + ')' },
+              { ok: p.cash >= mallTicketPrice, text: 'เงินสด ฿' + mallTicketPrice }
+            ],
+            actionType: 'open_lottery_picker',
+            payload: null,
+            ctaIcon: mallTicketsFull ? 'check' : !locStat.open ? 'lock' : 'lottery',
+            ctaLabel: mallTicketsFull
+              ? 'ซื้อครบ 3 ใบแล้ว (รอประกาศผล)'
+              : !locStat.open
+              ? 'ห้างปิด'
+              : 'เลือกเลขท้าย 2 ตัว (-฿' + mallTicketPrice + ')',
+            disabled: !locStat.open || mallTicketsFull || p.cash < mallTicketPrice
+          };
+        })()
       ]).concat(
         (DATA.ACTION_CARDS || []).map(function (card) {
           return {
@@ -3472,8 +3587,43 @@
         '</span> ยังไม่มีการ์ดแอ็กชันในกระเป๋า — แวะซื้อได้ที่ <strong>ห้าง/ตลาดนัด</strong> หรือ <strong>แผงธนาคาร</strong>!</div>';
     }
 
+    var myTickets = Array.isArray(p.lotteryTickets) ? p.lotteryTickets : [];
+    var maxTickets = State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3;
+    var nextDrawRound = (Math.floor((gameState.roundCount || 0) / 3) + 1) * 3;
+    var lotterySectionHtml =
+      '<div class="bp-lottery-section">' +
+      '<div class="bp-lottery-head">' +
+      '<span><span class="ci">' +
+      icon('lottery', 16) +
+      '</span> สลากกินแบ่งงวดนี้ (' +
+      myTickets.length +
+      '/' +
+      maxTickets +
+      ' ใบ)</span>' +
+      '<span>ออกผลหลังจบรอบที่ ' +
+      nextDrawRound +
+      '</span>' +
+      '</div>' +
+      '<div class="lottery-picker-owned">' +
+      (myTickets.length > 0
+        ? myTickets
+            .map(function (t, i) {
+              return (
+                '<span class="lottery-ticket-chip">ใบที่ ' +
+                (i + 1) +
+                ': <strong>' +
+                escapeHtml(t) +
+                '</strong></span>'
+              );
+            })
+            .join('')
+        : '<span style="font-size:12px; font-weight:700; color:#475569;">ยังไม่มีสลากในงวดนี้ (แวะซื้อได้ที่ตลาดโต้รุ่งหรือห้าง ฿100/ใบ)</span>') +
+      '</div>' +
+      '</div>';
+
     body.innerHTML =
       buffsHtml +
+      lotterySectionHtml +
       '<div class="bp-section-head">เสบียง &amp; ของใช้พกพา (กดใช้ได้ทุกที่บนแผนที่)</div>' +
       '<div class="backpack-modal-grid">' +
       supplyHtml +
@@ -4157,6 +4307,169 @@
     }
   }
 
+  function renderLotteryPickerModal(gameState, actor) {
+    var State = LifeGrind.State;
+    var p = actor || State.getActivePlayer(gameState);
+    if (!p) return;
+
+    var tickets = Array.isArray(p.lotteryTickets) ? p.lotteryTickets : [];
+    var maxTickets = State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3;
+    var price = State.CONSTANTS.LOTTERY_TWO_DIGIT_PRICE || 100;
+    var nextDrawRound = (Math.floor((gameState.roundCount || 0) / 3) + 1) * 3;
+
+    var metaEl = document.getElementById('lottery-picker-meta');
+    if (metaEl) {
+      metaEl.textContent =
+        p.name +
+        ' • ถือสลากงวดนี้ ' +
+        tickets.length +
+        '/' +
+        maxTickets +
+        ' ใบ (ประกาศผลหลังจบรอบที่ ' +
+        nextDrawRound +
+        ')';
+    }
+
+    var ownedEl = document.getElementById('lottery-picker-owned');
+    if (ownedEl) {
+      ownedEl.innerHTML =
+        tickets.length > 0
+          ? tickets
+              .map(function (t, i) {
+                return (
+                  '<span class="lottery-ticket-chip"><span class="ci">' +
+                  icon('lottery', 13) +
+                  '</span> ใบที่ ' +
+                  (i + 1) +
+                  ': <strong>' +
+                  escapeHtml(t) +
+                  '</strong></span>'
+                );
+              })
+              .join('')
+          : '<span style="font-size:12px; font-weight:700; color:#64748b;">ยังไม่ได้ซื้อสลากในงวดนี้</span>';
+    }
+
+    var inputEl = document.getElementById('lottery-number-input');
+    if (inputEl && !inputEl.value) {
+      inputEl.value = State.randomLotteryNumber ? State.randomLotteryNumber() : '28';
+    }
+
+    var buyBtn = document.getElementById('btn-lottery-buy-confirm');
+    if (buyBtn) {
+      var full = tickets.length >= maxTickets;
+      var cantAfford = (p.cash || 0) < price;
+      buyBtn.disabled = full || cantAfford;
+      buyBtn.innerHTML =
+        '<span class="ci">' +
+        icon(full ? 'check' : cantAfford ? 'lock' : 'lottery', 18) +
+        '</span><span>' +
+        (full
+          ? 'ซื้อครบ ' + maxTickets + ' ใบแล้วในงวดนี้'
+          : cantAfford
+          ? 'เงินสดไม่พอ (ต้องการ ฿' + price + ')'
+          : 'ซื้อสลากใบนี้ (-฿' + price + ' • 30 นาที)') +
+        '</span>';
+    }
+
+    openModal('modal-lottery-picker');
+  }
+
+  var lotteryResultTimer = null;
+
+  function showLotteryResultModal(lotRes) {
+    if (typeof document === 'undefined' || !lotRes) return;
+    var overlay = document.getElementById('lottery-result-overlay');
+    if (!overlay) return;
+
+    var results = Array.isArray(lotRes.results) ? lotRes.results : [];
+    var rowsHtml = results
+      .map(function (row) {
+        var stCls = 'is-' + (row.status || 'none');
+        var ticketsText =
+          Array.isArray(row.tickets) && row.tickets.length > 0
+            ? 'เลขที่ซื้อ: ' + row.tickets.join(', ')
+            : 'ยังไม่มีสลาก';
+        return (
+          '<div class="lottery-result-row ' +
+          escapeHtml(stCls) +
+          '">' +
+          '<div class="lottery-row-player">' +
+          '<strong>' +
+          escapeHtml(row.playerName || 'ผู้เล่น') +
+          '</strong>' +
+          '<span class="lottery-row-tickets">' +
+          escapeHtml(ticketsText) +
+          '</span>' +
+          '</div>' +
+          '<div class="lottery-row-outcome">' +
+          escapeHtml(row.label || '') +
+          '</div>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    overlay.innerHTML =
+      '<div class="lottery-result-card">' +
+      '<div class="lottery-result-top">' +
+      '<span class="round-event-eyebrow">LOTTERY DRAW • ประกาศผลงวดรอบที่ ' +
+      escapeHtml(String(lotRes.roundCount || 3)) +
+      '</span>' +
+      '<button type="button" class="btn-comic-close" id="btn-close-lottery-result">X</button>' +
+      '</div>' +
+      '<div class="lottery-hero-row">' +
+      '<div class="lottery-ball-badge">' +
+      '<span class="lottery-ball-lbl">เลขท้าย 2 ตัว</span>' +
+      '<span class="lottery-ball-num">' +
+      escapeHtml(lotRes.winningNumber || '00') +
+      '</span>' +
+      '</div>' +
+      '<div>' +
+      '<h3 class="round-event-title">ผลสลากกินแบ่งประจำเมือง!</h3>' +
+      '<p class="round-event-sub">เลขตรง: <strong>' +
+      escapeHtml(lotRes.winningNumber || '00') +
+      '</strong> (+฿3,000) • เลขกลับ: <strong>' +
+      escapeHtml(lotRes.reversedNumber || '00') +
+      '</strong> (+฿500)</p>' +
+      '</div>' +
+      '</div>' +
+      '<div class="lottery-result-list">' +
+      rowsHtml +
+      '</div>' +
+      '<div class="round-event-timer-track"><div id="lottery-result-timer-fill"></div></div>' +
+      '</div>';
+
+    overlay.classList.remove('hidden');
+
+    var closeBtn = document.getElementById('btn-close-lottery-result');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        if (lotteryResultTimer) {
+          clearInterval(lotteryResultTimer);
+          lotteryResultTimer = null;
+        }
+        overlay.classList.add('hidden');
+        overlay.innerHTML = '';
+      });
+    }
+
+    if (lotteryResultTimer) clearInterval(lotteryResultTimer);
+    var remainMs = 5000;
+    lotteryResultTimer = setInterval(function () {
+      remainMs -= 200;
+      if (remainMs <= 0 || overlay.classList.contains('hidden')) {
+        clearInterval(lotteryResultTimer);
+        lotteryResultTimer = null;
+        overlay.classList.add('hidden');
+        overlay.innerHTML = '';
+        return;
+      }
+      var fillEl = document.getElementById('lottery-result-timer-fill');
+      if (fillEl) fillEl.style.width = Math.max(0, (remainMs / 5000) * 100) + '%';
+    }, 200);
+  }
+
   LifeGrind.UI = {
     ROAD_NODES: ROAD_NODES,
     ROAD_ADJ: ROAD_ADJ,
@@ -4231,6 +4544,7 @@
     closeModal: closeModal,
     openLocationModal: openLocationModal,
     closeLocationModal: closeLocationModal,
+    projectMapCoord: projectMapCoord,
     renderAll: renderAll,
     renderHUD: renderHUD,
     renderMap: renderMap,
@@ -4246,6 +4560,8 @@
     showRoundEventModal: showRoundEventModal,
     renderLifeTwistModal: renderLifeTwistModal,
     revealLifeTwistModal: revealLifeTwistModal,
+    renderLotteryPickerModal: renderLotteryPickerModal,
+    showLotteryResultModal: showLotteryResultModal,
     spawnFloatingPopup: spawnFloatingPopup,
     spawnStatDiffPopups: spawnStatDiffPopups,
     renderGoalsModal: renderGoalsModal,

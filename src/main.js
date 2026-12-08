@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v1.5';
+  var APP_VERSION = 'v1.7';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -206,6 +206,7 @@
     LifeGrind.UI.closeModal('modal-spy-peek');
     LifeGrind.UI.closeModal('modal-turn-handoff');
     LifeGrind.UI.closeModal('modal-life-twist');
+    LifeGrind.UI.closeModal('modal-lottery-picker');
     if (LifeGrind.UI.resetLiveActionFeed) LifeGrind.UI.resetLiveActionFeed();
 
     var nameInput = document.getElementById('lobby-name-input');
@@ -225,6 +226,7 @@
     LifeGrind.UI.closeLocationModal();
     LifeGrind.UI.closeModal('modal-turn-handoff');
     LifeGrind.UI.closeModal('modal-life-twist');
+    LifeGrind.UI.closeModal('modal-lottery-picker');
     LifeGrind.UI.closeModal('modal-summary');
     syncAndRender();
     pushGameStateToRoom();
@@ -337,6 +339,8 @@
 
     var pendingRoundEv = gameState.pendingRoundEvent || null;
     gameState.pendingRoundEvent = null;
+    var pendingLottery = gameState.pendingLotteryResult || null;
+    gameState.pendingLotteryResult = null;
 
     var hasRoom = Boolean(Mp && Mp.getSession().roomCode);
     var syncPromise = pushGameStateToRoom();
@@ -351,6 +355,23 @@
         nextActor,
         pendingRoundEv.icon || 'lottery',
         pendingRoundEv.subtitle || pendingRoundEv.title
+      );
+    }
+
+    if (pendingLottery) {
+      if (Mp && Mp.broadcastLotteryResult) {
+        Mp.broadcastLotteryResult(pendingLottery);
+      } else {
+        handleIncomingLotteryResult(pendingLottery);
+      }
+      emitActionFeed(
+        nextActor,
+        'lottery',
+        'ประกาศผลสลากงวดรอบที่ ' +
+          pendingLottery.roundCount +
+          ': เลขท้าย 2 ตัวออก ' +
+          pendingLottery.winningNumber +
+          '!'
       );
     }
 
@@ -491,6 +512,7 @@
     LifeGrind.UI.closeModal('modal-backpack');
     LifeGrind.UI.closeModal('modal-cards');
     LifeGrind.UI.closeModal('modal-card-target');
+    LifeGrind.UI.closeModal('modal-lottery-picker');
     syncAndRender();
 
     function finishTurnSettlement() {
@@ -738,6 +760,12 @@
         text: name + ' เสี่ยงโชคซื้อสลากหน้าธนาคาร'
       };
     }
+    if (actionType === 'buy_lottery_ticket') {
+      return {
+        icon: 'lottery',
+        text: name + ' ซื้อหวยเลขเด็ด 1 ใบ!'
+      };
+    }
     if (actionType === 'dorm_rest') {
       return { icon: 'bed', text: name + ' งีบพักผ่อนที่หอพัก' };
     }
@@ -873,6 +901,12 @@
       return;
     }
 
+    if (actionType === 'open_lottery_picker') {
+      LifeGrind.Audio.playClick();
+      LifeGrind.UI.renderLotteryPickerModal(gameState, active);
+      return;
+    }
+
     var beforeSnap = captureActorSnapshot(active);
     var res = LifeGrind.State.performAction(active, actionType, payload, gameState);
     var curLocId = active.location;
@@ -916,7 +950,8 @@
       actionType === 'bank_deposit' ||
       actionType === 'atm_deposit' ||
       actionType === 'bank_withdraw' ||
-      actionType === 'pay_rent_debt'
+      actionType === 'pay_rent_debt' ||
+      actionType === 'buy_lottery_ticket'
     ) {
       if (snd) snd.playCash();
     } else {
@@ -1199,6 +1234,33 @@
     }
   }
 
+  function handleIncomingLotteryResult(lotRes) {
+    if (!lotRes) return;
+    var snd = getSound();
+    var ctx = getViewerContext();
+    var myId = ctx.viewerPlayerId;
+    var myRow =
+      Array.isArray(lotRes.results) && myId
+        ? lotRes.results.find(function (r) {
+            return r && r.playerId === myId;
+          })
+        : null;
+    if (snd) {
+      if (myRow && (myRow.status === 'exact' || myRow.status === 'reverse')) {
+        if (snd.playVictory) snd.playVictory();
+      } else if (myRow && myRow.status === 'miss') {
+        if (snd.playError) snd.playError();
+      } else if (lotRes.hasAnyWinner) {
+        if (snd.playSuccess) snd.playSuccess();
+      } else if (snd.playAlert) {
+        snd.playAlert();
+      }
+    }
+    if (LifeGrind.UI && LifeGrind.UI.showLotteryResultModal) {
+      LifeGrind.UI.showLotteryResultModal(lotRes);
+    }
+  }
+
   function bindMultiplayer() {
     if (!LifeGrind.Multiplayer) return;
     LifeGrind.Multiplayer.subscribe(
@@ -1207,7 +1269,8 @@
       handleIncomingCardEvent,
       handleFeedUpdate,
       handleTimeUpdate,
-      handleIncomingRoundEvent
+      handleIncomingRoundEvent,
+      handleIncomingLotteryResult
     );
   }
 
@@ -1532,6 +1595,90 @@
         LifeGrind.Audio.playClick();
         LifeGrind.UI.closeModal('modal-life-twist');
         syncAndRender();
+      });
+    }
+
+    var lottoRandBtn = document.getElementById('btn-lottery-random');
+    if (lottoRandBtn) {
+      lottoRandBtn.addEventListener('click', function () {
+        LifeGrind.Audio.playClick();
+        var inputEl = document.getElementById('lottery-number-input');
+        if (inputEl && LifeGrind.State.randomLotteryNumber) {
+          inputEl.value = LifeGrind.State.randomLotteryNumber();
+        }
+      });
+    }
+
+    var lottoBuyBtn = document.getElementById('btn-lottery-buy-confirm');
+    if (lottoBuyBtn) {
+      lottoBuyBtn.addEventListener('click', function () {
+        if (!ensureMyTurn(false)) return;
+        var activeLotto = LifeGrind.State.getActivePlayer(gameState);
+        if (!activeLotto) return;
+        var inputEl = document.getElementById('lottery-number-input');
+        var pickedRaw = inputEl ? inputEl.value : '';
+        var beforeLotto = captureActorSnapshot(activeLotto);
+        var lottoRes = LifeGrind.State.performAction(
+          activeLotto,
+          'buy_lottery_ticket',
+          pickedRaw,
+          gameState
+        );
+        if (!lottoRes.ok) {
+          LifeGrind.Audio.playError();
+          LifeGrind.UI.showToast(lottoRes.error, 'error');
+          if (
+            lottoRes.hitCutoff ||
+            lottoRes.passedOut ||
+            activeLotto.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES ||
+            activeLotto.energy <= 0
+          ) {
+            LifeGrind.UI.closeModal('modal-lottery-picker');
+            handleEndDay(
+              true,
+              Boolean(lottoRes.passedOut || lottoRes.hitCutoff || activeLotto.energy <= 0),
+              [],
+              false,
+              Boolean(
+                lottoRes.hitCutoff ||
+                  activeLotto.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+              )
+            );
+          }
+          return;
+        }
+
+        LifeGrind.Audio.playCash();
+        LifeGrind.UI.showToast(lottoRes.message, 'success', 'lottery');
+        emitActionFeed(activeLotto, 'lottery', activeLotto.name + ' ซื้อหวยเลขเด็ด 1 ใบ!');
+        if (LifeGrind.UI.spawnStatDiffPopups) {
+          LifeGrind.UI.spawnStatDiffPopups(beforeLotto, captureActorSnapshot(activeLotto), [], 'modal');
+        }
+        syncAndRender();
+        pushGameStateToRoom();
+
+        var hitCut = Boolean(
+          lottoRes.hitCutoff ||
+            activeLotto.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+        );
+        if (hitCut || lottoRes.passedOut || activeLotto.energy <= 0) {
+          LifeGrind.UI.closeModal('modal-lottery-picker');
+          handleEndDay(true, Boolean(lottoRes.passedOut || hitCut), lottoRes.weeklyNotes, false, hitCut);
+          return;
+        }
+
+        if (
+          (activeLotto.lotteryTickets || []).length >=
+          (LifeGrind.State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3)
+        ) {
+          LifeGrind.UI.closeModal('modal-lottery-picker');
+        } else {
+          if (inputEl && LifeGrind.State.randomLotteryNumber) {
+            inputEl.value = LifeGrind.State.randomLotteryNumber();
+          }
+          LifeGrind.UI.renderLotteryPickerModal(gameState, activeLotto);
+        }
+        checkAndShowGameOver();
       });
     }
 
@@ -1895,6 +2042,7 @@
         LifeGrind.UI.closeModal('modal-cards');
         LifeGrind.UI.closeModal('modal-card-target');
         LifeGrind.UI.closeModal('modal-spy-peek');
+        LifeGrind.UI.closeModal('modal-lottery-picker');
         LifeGrind.UI.closeModal('modal-help');
         return;
       }
@@ -1922,6 +2070,19 @@
         }
       }
     });
+
+    var resizeTimer = null;
+    var scheduleMapProjection = function () {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        resizeTimer = null;
+        if (gameState) syncAndRender();
+      }, 90);
+    };
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('resize', scheduleMapProjection);
+      global.addEventListener('orientationchange', scheduleMapProjection);
+    }
   }
 
   function registerServiceWorker() {

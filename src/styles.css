@@ -284,29 +284,36 @@ button {
 .map-stage {
   flex: 1 1 auto;
   min-height: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  padding: 8px 14px 4px;
+  padding: 0;
 }
 
 .map-viewport {
   position: relative;
   flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
   min-height: 0;
+  overflow: hidden;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: stretch;
+  justify-content: stretch;
 }
 
 .town-board {
   position: relative;
+  width: 100%;
   height: 100%;
   max-height: 100%;
   max-width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 16px;
-  border: 3px solid var(--ink);
-  box-shadow: var(--shadow-comic-lg);
+  border-top: 3px solid var(--ink);
+  border-bottom: 3px solid var(--ink);
+  border-left: none;
+  border-right: none;
+  border-radius: 0;
+  box-shadow: none;
   background: #1c2938;
   overflow: hidden;
 }
@@ -315,6 +322,7 @@ button {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 50% 56%;
   display: block;
   pointer-events: none;
   user-select: none;
@@ -410,13 +418,13 @@ button {
 .map-nodes {
   position: absolute;
   inset: 0;
-  z-index: auto;
+  z-index: 8;
 }
 
 /* Active road ring under player's current building */
 .active-ground-ring {
   position: absolute;
-  z-index: 5;
+  z-index: 16;
   width: 8.2%;
   aspect-ratio: 1 / 1;
   border-radius: 50%;
@@ -434,7 +442,7 @@ button {
   transform: translate(-50%, -50%);
   border-radius: 24px;
   background: transparent;
-  z-index: 7;
+  z-index: 8;
   cursor: pointer;
   pointer-events: auto;
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -444,19 +452,19 @@ button {
 .map-hotspot.is-hovered,
 .map-hotspot:hover,
 .map-hotspot:focus-visible {
-  z-index: 26;
+  z-index: 14;
   transform: translate(-50%, -53%) scale(1.03);
   animation: hotspotBounce 0.75s ease-in-out infinite alternate;
 }
 
 .map-hotspot.active {
-  z-index: 12;
+  z-index: 10;
 }
 
 .map-hotspot.active.is-hovered,
 .map-hotspot.active:hover,
 .map-hotspot.active:focus-visible {
-  z-index: 26;
+  z-index: 14;
 }
 
 .hotspot-glow {
@@ -685,7 +693,7 @@ button {
 .map-dust-layer {
   position: absolute;
   inset: 0;
-  z-index: 19;
+  z-index: 20;
   pointer-events: none;
   overflow: hidden;
 }
@@ -712,7 +720,7 @@ button {
 
 .map-char {
   position: absolute;
-  z-index: 22;
+  z-index: 32;
   transform: translate(-50%, -94%);
   pointer-events: none;
   display: flex;
@@ -722,7 +730,7 @@ button {
 }
 
 .char-active {
-  z-index: 24;
+  z-index: 35;
 }
 
 .char-nametag {
@@ -3683,12 +3691,15 @@ button {
   }
 
   .map-stage {
-    padding: 3px 8px 2px;
+    padding: 0;
   }
 
   .town-board {
-    border-width: 2.5px;
-    border-radius: 12px;
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+    border-left: none;
+    border-right: none;
+    border-radius: 0;
   }
 
   .char-sprite-host .fullbody-char-svg {
@@ -4269,7 +4280,7 @@ button {
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 30;
+  z-index: 42;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -5162,23 +5173,43 @@ button {
   }
 }
 
-/* ===== Closed Building Badge, Live Action Feed & Savings Leaderboard ===== */
+/* ===== Compact Building Status Badge, Live Action Feed & Savings Leaderboard ===== */
+.comic-label {
+  display: none !important;
+}
+
+.hotspot-status-tag,
 .hotspot-closed-tag {
   position: absolute;
   left: 50%;
-  top: calc(50% + 22px);
+  top: calc(50% + 18px);
   transform: translateX(-50%);
-  padding: 2px 7px;
+  padding: 1.5px 7px;
   border-radius: 999px;
   border: 2px solid var(--ink);
-  background: #f1f5f9;
-  color: #b91c1c;
-  box-shadow: 2px 2px 0 var(--ink);
-  font-size: 9.5px;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+  font-size: 10.5px;
   font-weight: 900;
+  line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
   z-index: 4;
+}
+
+.hotspot-status-tag.is-open {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.hotspot-status-tag.is-closed,
+.hotspot-closed-tag {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.map-hotspot.active .hotspot-status-tag.is-open {
+  background: #fef08a;
+  color: var(--ink);
 }
 
 .map-hotspot.hotspot-closed {
@@ -5204,7 +5235,7 @@ button {
   position: absolute;
   top: 8px;
   right: 8px;
-  z-index: 28;
+  z-index: 40;
   width: 224px;
   display: flex;
   flex-direction: column;
@@ -5448,11 +5479,14 @@ button {
     height: 11px;
   }
 
+  .hotspot-status-tag,
   .hotspot-closed-tag {
-    top: calc(50% + 14px);
+    top: calc(50% + 13px);
     padding: 1px 5px;
-    font-size: 7.5px;
+    font-size: 10px;
+    line-height: 1.15;
     border-width: 1.5px;
+    box-shadow: 1px 1px 0 var(--ink);
   }
 
   .live-action-feed {
@@ -5898,11 +5932,283 @@ button {
   justify-content: center;
 }
 
-.topbar-savings-btn.is-blocked {
+.topbar-savings-btn.is-blocked,
+.btn-cap-savings.is-blocked {
   opacity: 0.65;
   background: #fee2e2;
   border-color: #dc2626;
   color: #991b1b;
+}
+
+/* ===== Topbar & Backpack Lottery Ticket Chips + Picker + 5s Result Modal ===== */
+.topbar-lottery-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2.2px solid var(--ink);
+  background: #fef08a;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 2px 2px 0 var(--ink);
+  white-space: nowrap;
+}
+
+.topbar-lottery-pill.hidden {
+  display: none;
+}
+
+.modal-lottery-picker-window {
+  width: min(460px, 94vw);
+}
+
+.lottery-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.lottery-picker-meta {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.lottery-picker-owned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lottery-ticket-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #fde047;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 900;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.lottery-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--ink);
+  background: #fffbeb;
+}
+
+.lottery-input-label {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.lottery-digit-input {
+  width: 84px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 2px;
+  color: #b45309;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.08);
+}
+
+.lottery-payout-note {
+  font-size: 12px;
+  font-weight: 800;
+  color: #334155;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1.5px dashed #94a3b8;
+}
+
+.lottery-picker-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.lottery-picker-actions .btn-comic {
+  min-width: 240px;
+  justify-content: center;
+}
+
+.bp-lottery-section {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 2.5px solid var(--ink);
+  background: #fef9c3;
+}
+
+.bp-lottery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+/* Comic 5-Second Lottery Draw Overlay */
+.lottery-result-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9700;
+  background: rgba(15, 23, 42, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.lottery-result-overlay.hidden {
+  display: none;
+}
+
+.lottery-result-card {
+  width: min(520px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 15px 18px;
+  border-radius: 22px;
+  border: 4px solid var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  background: linear-gradient(180deg, #fef08a 0%, #fffdf7 44%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: cardSplashPop 0.36s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.lottery-result-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lottery-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  border: 3px solid var(--ink);
+  background: #ffffff;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.lottery-ball-badge {
+  min-width: 78px;
+  height: 78px;
+  padding: 0 10px;
+  border-radius: 20px;
+  border: 3.5px solid var(--ink);
+  background: radial-gradient(circle at 30% 30%, #fde047, #f59e0b);
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lottery-ball-lbl {
+  font-size: 10px;
+  font-weight: 900;
+  color: #451a03;
+}
+
+.lottery-ball-num {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--ink);
+  letter-spacing: 2px;
+}
+
+.lottery-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lottery-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.lottery-result-row.is-exact {
+  background: #dcfce7;
+  border-color: #16a34a;
+}
+
+.lottery-result-row.is-reverse {
+  background: #e0f2fe;
+  border-color: #0284c7;
+}
+
+.lottery-result-row.is-miss {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.lottery-result-row.is-none {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.lottery-row-player {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lottery-row-tickets {
+  font-size: 11px;
+  font-weight: 800;
+  color: #475569;
+}
+
+.lottery-row-outcome {
+  text-align: right;
+  font-weight: 900;
+}
+
+#lottery-result-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: #ea580c;
+  transition: width 0.2s linear;
 }
 
 @media screen and (orientation: landscape) and (max-height: 520px) {
@@ -5946,5 +6252,40 @@ button {
   .life-twist-desc {
     font-size: 11px;
     line-height: 1.3;
+  }
+
+  .lottery-result-card {
+    padding: 10px 14px;
+    gap: 7px;
+  }
+
+  .lottery-ball-badge {
+    min-width: 60px;
+    height: 60px;
+  }
+
+  .lottery-ball-num {
+    font-size: 24px;
+  }
+
+  .lottery-result-row {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+
+  .topbar-lottery-pill {
+    padding: 2px 6px;
+    font-size: 9.5px;
+  }
+}
+
+@media screen and (orientation: landscape) and (max-height: 500px) {
+  .hotspot-status-tag,
+  .hotspot-closed-tag {
+    top: calc(50% + 12px);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-width: 1.5px;
+    line-height: 1.1;
   }
 }
