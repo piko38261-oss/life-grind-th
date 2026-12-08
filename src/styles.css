@@ -376,12 +376,66 @@ button {
   background: #fff6c9;
 }
 
+.map-zoom-ctrls {
+  position: absolute;
+  left: 10px;
+  bottom: 50px;
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-zoom-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid var(--ink);
+  border-radius: 10px;
+  background: #f6eedb;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 2px 3px 0 var(--ink);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.map-zoom-btn:hover {
+  background: #fff6c9;
+}
+
+.map-zoom-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+/* Empty letterbox area around the map at fit-to-screen zoom */
+.town-board[data-zoom-fit="1"] {
+  background: #1c2938;
+}
+
 .map-recenter-btn:active {
   transform: translate(2px, 2px);
   box-shadow: 0 1px 0 var(--ink);
 }
 
 @media (max-height: 520px) {
+  .map-zoom-ctrls {
+    left: 6px;
+    bottom: 40px;
+    gap: 5px;
+  }
+
+  .map-zoom-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 19px;
+  }
+
   .map-recenter-btn {
     left: 6px;
     bottom: 6px;

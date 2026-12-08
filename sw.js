@@ -1,4 +1,4 @@
-const CACHE_NAME = 'life-grind-th-v1.9';
+const CACHE_NAME = 'life-grind-th-v2.0';
 
 (function () {
   'use strict';
@@ -7,7 +7,7 @@ const CACHE_NAME = 'life-grind-th-v1.9';
     './',
     './index.html',
     './manifest.json',
-    './src/styles.css?v=27',
+    './src/styles.css?v=28',
     './src/data/locations.js?v=19',
     './src/data/education.js?v=15',
     './src/data/items.js?v=23',
@@ -22,7 +22,7 @@ const CACHE_NAME = 'life-grind-th-v1.9';
     './src/ai.js?v=25',
     './src/multiplayer.js?v=25',
     './src/ui.js?v=27',
-    './src/mapcamera.js?v=1',
+    './src/mapcamera.js?v=2',
     './src/main.js?v=28',
     './assets/app-icon.png',
     './assets/app-icon.jpg',

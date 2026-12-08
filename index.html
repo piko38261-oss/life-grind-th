@@ -22,7 +22,7 @@
     href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./src/styles.css?v=27" />
+  <link rel="stylesheet" href="./src/styles.css?v=28" />
 </head>
 <body>
   <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
@@ -136,8 +136,14 @@
           </div>
           </div>
 
-          <!-- ปุ่มรีเซ็ตมุมมอง / หาตัวละคร (มุมล่างซ้ายของแผนที่) -->
-          <button id="btn-map-recenter" class="map-cam-ctrl map-recenter-btn" type="button" title="รีเซ็ตมุมมอง / หาตัวละคร" aria-label="รีเซ็ตมุมมอง / หาตัวละคร">
+          <!-- ปุ่มซูมเข้า / ซูมออก (มุมล่างซ้าย เหนือปุ่มรีเซ็ต) -->
+          <div class="map-cam-ctrl map-zoom-ctrls" role="group" aria-label="ซูมแผนที่">
+            <button id="btn-map-zoom-in" class="map-zoom-btn" type="button" title="ซูมเข้า" aria-label="ซูมเข้า">+</button>
+            <button id="btn-map-zoom-out" class="map-zoom-btn" type="button" title="ซูมออก" aria-label="ซูมออก">-</button>
+          </div>
+
+          <!-- ปุ่มรีเซ็ตมุมมอง (กลับไปเห็นทั้งเมือง) มุมล่างซ้ายของแผนที่ -->
+          <button id="btn-map-recenter" class="map-cam-ctrl map-recenter-btn" type="button" title="รีเซ็ตมุมมอง (เห็นทั้งเมือง)" aria-label="รีเซ็ตมุมมอง (เห็นทั้งเมือง)">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <circle cx="12" cy="12" r="6.5" fill="#ffd24c" stroke="#1b1b22" stroke-width="2.2" />
               <circle cx="12" cy="12" r="2.2" fill="#1b1b22" />
@@ -146,7 +152,7 @@
               <line x1="1.5" y1="12" x2="5" y2="12" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
               <line x1="19" y1="12" x2="22.5" y2="12" stroke="#1b1b22" stroke-width="2.4" stroke-linecap="round" />
             </svg>
-            <span>หาตัวละคร</span>
+            <span>รีเซ็ตมุมมอง</span>
           </button>
 
           <!-- แถบแจ้งสถานะเมื่อกำลังรอคิวเพื่อน -->
@@ -786,7 +792,7 @@
       </div>
 
       <div class="lobby-version-bar">
-        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.9</span>
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v2.0</span>
       </div>
     </div>
   </div>
@@ -1045,7 +1051,7 @@
   <script src="./src/ai.js?v=25"></script>
   <script src="./src/multiplayer.js?v=25"></script>
   <script src="./src/ui.js?v=27"></script>
-  <script src="./src/mapcamera.js?v=1"></script>
+  <script src="./src/mapcamera.js?v=2"></script>
   <script src="./src/main.js?v=28"></script>
 </body>
 </html>

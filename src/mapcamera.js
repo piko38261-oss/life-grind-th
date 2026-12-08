@@ -1,27 +1,38 @@
 (function (global) {
   'use strict';
 
-  // Map Camera: Touch Pan, Pinch-to-Zoom, Mouse Drag / Wheel Zoom, Drag Threshold, Auto-Center
+  // Map Camera: Fit-to-Screen Overview, Touch Pan, Pinch / Double-Tap / Wheel / Button Zoom,
+  // Drag Threshold (prevent accidental clicks) and Auto-Follow that preserves the player's zoom
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
 
   var MAP_RATIO = 2752 / 1536;
-  var MIN_ZOOM = 0.8;
-  var MAX_ZOOM = 1.8;
+  var MAX_ZOOM = 2.0;
   var DRAG_THRESHOLD_PX = 8;
+  var BUTTON_ZOOM_STEP = 1.35;
+  var DOUBLE_TAP_ZOOM_STEP = 1.7;
+  var DOUBLE_TAP_MS = 320;
+  var DOUBLE_TAP_DIST_PX = 32;
 
   var board = null;
   var layer = null;
   var inited = false;
   var hasCentered = false;
-  var cam = { tx: 0, ty: 0, z: 1, lw: 0, lh: 0, W: 0, H: 0 };
+  var userZoomed = false;
+  // lw/lh = base (unscaled) layer size in px = full map image size at "cover" scale
+  var cam = { tx: 0, ty: 0, z: 1, lw: 0, lh: 0, W: 0, H: 0, fit: 1 };
   var focusPt = { x: 50, y: 56 };
   var pointers = {};
   var gesture = null;
   var suppressClick = false;
   var suppressTimer = null;
+  var lastTap = null;
+
+  function minZoom() {
+    return cam.fit;
+  }
 
   function clampZoom(z) {
-    return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+    return Math.max(minZoom(), Math.min(MAX_ZOOM, z));
   }
 
   function measure() {
@@ -33,13 +44,16 @@
     cam.H = H;
     cam.lw = Math.max(W, H * MAP_RATIO);
     cam.lh = cam.lw / MAP_RATIO;
+    // fitZoom = min(viewportWidth / mapWidth, viewportHeight / mapHeight): whole town visible, never cropped
+    cam.fit = Math.min(W / cam.lw, H / cam.lh, MAX_ZOOM);
     layer.style.width = cam.lw.toFixed(2) + 'px';
     layer.style.height = cam.lh.toFixed(2) + 'px';
     return true;
   }
 
+  // Boundary clamp: if the scaled map is smaller than the viewport on an axis, center it on that axis
   function clampAxis(t, viewSize, contentSize) {
-    if (contentSize <= viewSize) return (viewSize - contentSize) / 2;
+    if (contentSize <= viewSize + 0.5) return (viewSize - contentSize) / 2;
     return Math.min(0, Math.max(viewSize - contentSize, t));
   }
 
@@ -52,6 +66,9 @@
     if (!layer) return;
     layer.style.transform =
       'translate3d(' + cam.tx.toFixed(2) + 'px,' + cam.ty.toFixed(2) + 'px,0) scale(' + cam.z.toFixed(4) + ')';
+    if (board) {
+      board.setAttribute('data-zoom-fit', cam.z <= cam.fit + 0.001 ? '1' : '0');
+    }
   }
 
   function setSmooth(on) {
@@ -65,6 +82,7 @@
 
   function centerOn(xPct, yPct, smooth) {
     if (!ready()) return false;
+    cam.z = clampZoom(cam.z);
     cam.tx = cam.W / 2 - (xPct / 100) * cam.lw * cam.z;
     cam.ty = cam.H / 2 - (yPct / 100) * cam.lh * cam.z;
     clampPan();
@@ -74,25 +92,48 @@
     return true;
   }
 
-  function zoomAt(sx, sy, newZ) {
+  function zoomAt(sx, sy, newZ, smooth) {
+    if (!ready()) return;
     var lx = (sx - cam.tx) / cam.z;
     var ly = (sy - cam.ty) / cam.z;
     cam.z = clampZoom(newZ);
     cam.tx = sx - lx * cam.z;
     cam.ty = sy - ly * cam.z;
     clampPan();
+    setSmooth(smooth);
     apply();
+    userZoomed = cam.z > cam.fit + 0.001;
+  }
+
+  // Overview: zoom = fitZoom, map centered horizontally and vertically
+  function showOverview(smooth) {
+    if (!ready()) return false;
+    cam.z = cam.fit;
+    userZoomed = false;
+    cam.tx = (cam.W - cam.lw * cam.z) / 2;
+    cam.ty = (cam.H - cam.lh * cam.z) / 2;
+    clampPan();
+    setSmooth(smooth);
+    apply();
+    hasCentered = true;
+    return true;
   }
 
   function relayout() {
     if (!layer) return;
     if (!hasCentered) {
-      centerOn(focusPt.x, focusPt.y, false);
+      showOverview(false);
       return;
     }
-    // Keep the same map point in the middle of the screen after resize / rotation
-    var cxPct = cam.lw ? ((cam.W / 2 - cam.tx) / (cam.lw * cam.z)) * 100 : focusPt.x;
-    var cyPct = cam.lh ? ((cam.H / 2 - cam.ty) / (cam.lh * cam.z)) * 100 : focusPt.y;
+    var prevW = cam.lw;
+    var prevH = cam.lh;
+    var cxPct = prevW ? ((cam.W / 2 - cam.tx) / (prevW * cam.z)) * 100 : focusPt.x;
+    var cyPct = prevH ? ((cam.H / 2 - cam.ty) / (prevH * cam.z)) * 100 : focusPt.y;
+    if (!measure()) return;
+    if (!userZoomed) {
+      showOverview(false);
+      return;
+    }
     centerOn(cxPct, cyPct, false);
   }
 
@@ -122,6 +163,7 @@
       lx: (mx - cam.tx) / cam.z,
       ly: (my - cam.ty) / cam.z
     };
+    lastTap = null;
     markDragged();
   }
 
@@ -132,6 +174,15 @@
       suppressTimer = null;
     }
     if (board) board.classList.add('is-dragging');
+  }
+
+  function armClickSuppressRelease() {
+    if (suppressTimer) clearTimeout(suppressTimer);
+    // Click fires right after pointerup; clear the guard shortly after
+    suppressTimer = setTimeout(function () {
+      suppressTimer = null;
+      suppressClick = false;
+    }, 80);
   }
 
   function onPointerDown(e) {
@@ -158,6 +209,7 @@
       var dy = pt.y - gesture.sy;
       if (!gesture.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
         gesture.moved = true;
+        lastTap = null;
         markDragged();
         try {
           board.setPointerCapture(e.pointerId);
@@ -185,12 +237,41 @@
       cam.ty = my - gesture.ly * cam.z;
       clampPan();
       apply();
+      userZoomed = cam.z > cam.fit + 0.001;
       if (e.cancelable) e.preventDefault();
     }
   }
 
+  // Double-tap on an empty map area (not on a building) zooms in at that point; at max zoom it returns to overview
+  function handleTap(e, pt) {
+    var onHotspot = e.target && e.target.closest && e.target.closest('.map-hotspot');
+    if (onHotspot) {
+      lastTap = null;
+      return;
+    }
+    var now = Date.now();
+    if (
+      lastTap &&
+      now - lastTap.t <= DOUBLE_TAP_MS &&
+      Math.hypot(pt.x - lastTap.x, pt.y - lastTap.y) <= DOUBLE_TAP_DIST_PX
+    ) {
+      lastTap = null;
+      if (cam.z >= MAX_ZOOM - 0.01) {
+        showOverview(true);
+      } else {
+        zoomAt(pt.x, pt.y, cam.z * DOUBLE_TAP_ZOOM_STEP, true);
+      }
+      suppressClick = true;
+      armClickSuppressRelease();
+      return;
+    }
+    lastTap = { t: now, x: pt.x, y: pt.y };
+  }
+
   function onPointerUp(e) {
     if (!pointers[e.pointerId]) return;
+    var upPt = pointers[e.pointerId];
+    var wasTap = gesture && gesture.type === 'pan' && !gesture.moved && pointerIds().length === 1;
     delete pointers[e.pointerId];
     try {
       if (board.hasPointerCapture && board.hasPointerCapture(e.pointerId)) {
@@ -207,13 +288,8 @@
     if (ids.length === 0) {
       gesture = null;
       board.classList.remove('is-dragging');
-      if (suppressClick) {
-        // Click event fires right after pointerup; clear the guard shortly after
-        suppressTimer = setTimeout(function () {
-          suppressTimer = null;
-          suppressClick = false;
-        }, 80);
-      }
+      if (wasTap && e.type === 'pointerup') handleTap(e, upPt);
+      if (suppressClick) armClickSuppressRelease();
     }
   }
 
@@ -228,15 +304,23 @@
   function onWheel(e) {
     if (!ready()) return;
     if (e.cancelable) e.preventDefault();
-    setSmooth(false);
     var pt = localPoint(e);
     var factor = Math.exp(-(e.deltaY || 0) * 0.0015);
-    zoomAt(pt.x, pt.y, cam.z * factor);
+    zoomAt(pt.x, pt.y, cam.z * factor, false);
   }
 
-  function resetView() {
-    cam.z = 1;
-    centerOn(focusPt.x, focusPt.y, true);
+  function zoomByButton(factor) {
+    if (!ready()) return;
+    zoomAt(cam.W / 2, cam.H / 2, cam.z * factor, true);
+  }
+
+  function bindButton(id, fn) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      fn();
+      if (LifeGrind.Audio && LifeGrind.Audio.playClick) LifeGrind.Audio.playClick();
+    });
   }
 
   function init() {
@@ -255,18 +339,23 @@
       onPointerUp(e);
     });
     board.addEventListener('click', onClickCapture, true);
+    board.addEventListener('dblclick', function (e) {
+      if (e.cancelable) e.preventDefault();
+    });
     board.addEventListener('wheel', onWheel, { passive: false });
     board.addEventListener('dragstart', function (e) {
       e.preventDefault();
     });
 
-    var resetBtn = document.getElementById('btn-map-recenter');
-    if (resetBtn) {
-      resetBtn.addEventListener('click', function () {
-        resetView();
-        if (LifeGrind.Audio && LifeGrind.Audio.playClick) LifeGrind.Audio.playClick();
-      });
-    }
+    bindButton('btn-map-recenter', function () {
+      showOverview(true);
+    });
+    bindButton('btn-map-zoom-in', function () {
+      zoomByButton(BUTTON_ZOOM_STEP);
+    });
+    bindButton('btn-map-zoom-out', function () {
+      zoomByButton(1 / BUTTON_ZOOM_STEP);
+    });
 
     if (typeof global.ResizeObserver === 'function') {
       new global.ResizeObserver(function () {
@@ -281,20 +370,44 @@
   }
 
   LifeGrind.MapCamera = {
-    MIN_ZOOM: MIN_ZOOM,
     MAX_ZOOM: MAX_ZOOM,
     DRAG_THRESHOLD_PX: DRAG_THRESHOLD_PX,
     init: init,
-    // Smoothly focus the camera on a map point (% of full map image), keeping current zoom
+    // Follow a map point (% of full map image). Never changes the zoom chosen by the player.
+    // The very first call shows the fit-to-screen overview instead.
     focus: function (xPct, yPct, smooth) {
       focusPt.x = Number(xPct) || 50;
       focusPt.y = Number(yPct) || 56;
-      if (!centerOn(focusPt.x, focusPt.y, smooth)) hasCentered = false;
+      if (!hasCentered) {
+        showOverview(false);
+        return;
+      }
+      centerOn(focusPt.x, focusPt.y, smooth);
     },
-    reset: resetView,
+    reset: function () {
+      showOverview(true);
+    },
+    zoomIn: function () {
+      zoomByButton(BUTTON_ZOOM_STEP);
+    },
+    zoomOut: function () {
+      zoomByButton(1 / BUTTON_ZOOM_STEP);
+    },
     relayout: relayout,
     getState: function () {
-      return { tx: cam.tx, ty: cam.ty, zoom: cam.z, layerW: cam.lw, layerH: cam.lh, viewW: cam.W, viewH: cam.H };
+      return {
+        tx: cam.tx,
+        ty: cam.ty,
+        zoom: cam.z,
+        fitZoom: cam.fit,
+        minZoom: cam.fit,
+        maxZoom: MAX_ZOOM,
+        userZoomed: userZoomed,
+        layerW: cam.lw,
+        layerH: cam.lh,
+        viewW: cam.W,
+        viewH: cam.H
+      };
     }
   };
 
