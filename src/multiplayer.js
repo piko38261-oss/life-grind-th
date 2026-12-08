@@ -50,9 +50,15 @@
 
   var listeners = {
     onRoomUpdate: null,
-    onRemoteMove: null
+    onRemoteMove: null,
+    onCardEvent: null,
+    onFeedUpdate: null
   };
   var lastSeenMoveSeq = 0;
+  var lastSeenCardEventId = null;
+  var seenFeedIds = {};
+  var localFallbackFeed = [];
+  var MAX_FEED_ITEMS = 15;
 
   function isFirebaseConfigured() {
     var key = (firebaseConfig && firebaseConfig.apiKey) || '';
@@ -185,6 +191,10 @@
             handleIncomingRoom(d.roomData);
           } else if (d.type === 'move_event' && d.moveEvent) {
             handleIncomingMove(d.moveEvent);
+          } else if (d.type === 'card_event' && d.cardEvent) {
+            handleIncomingCardEvent(d.cardEvent);
+          } else if (d.type === 'feed_event' && d.feedEntry) {
+            handleIncomingFeedEntry(d.feedEntry);
           }
         };
       } catch (e) {
@@ -244,17 +254,72 @@
     }
   }
 
+  function normalizeFeedList(rawFeed) {
+    var arr = Array.isArray(rawFeed)
+      ? rawFeed
+      : rawFeed && typeof rawFeed === 'object'
+      ? Object.values(rawFeed)
+      : [];
+    var byId = {};
+    var unique = [];
+    for (var i = 0; i < arr.length; i++) {
+      var item = arr[i];
+      if (!item || !item.id || byId[item.id]) continue;
+      byId[item.id] = true;
+      unique.push(item);
+    }
+    unique.sort(function (a, b) {
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    });
+    return unique.slice(0, MAX_FEED_ITEMS);
+  }
+
+  function handleIncomingFeedEntry(entry) {
+    if (!entry || !entry.id) return;
+    if (seenFeedIds[entry.id]) return;
+    seenFeedIds[entry.id] = true;
+    var base =
+      session.roomData && Array.isArray(session.roomData.actionFeed)
+        ? session.roomData.actionFeed
+        : localFallbackFeed;
+    var nextFeed = normalizeFeedList([entry].concat(base));
+    if (session.roomData) session.roomData.actionFeed = nextFeed;
+    else localFallbackFeed = nextFeed;
+    if (typeof listeners.onFeedUpdate === 'function') {
+      listeners.onFeedUpdate(nextFeed);
+    }
+  }
+
+  function handleIncomingCardEvent(ev) {
+    if (!ev || !ev.id) return;
+    if (ev.id === lastSeenCardEventId) return;
+    lastSeenCardEventId = ev.id;
+    if (typeof listeners.onCardEvent === 'function') {
+      listeners.onCardEvent(ev);
+    }
+  }
+
   function handleIncomingRoom(rawRoom) {
     if (!rawRoom) return;
     var room = cloneJson(rawRoom);
     if (!Array.isArray(room.lobbyPlayers)) {
       room.lobbyPlayers = room.lobbyPlayers ? Object.values(room.lobbyPlayers) : [];
     }
+    room.actionFeed = normalizeFeedList(room.actionFeed);
+    room.actionFeed.forEach(function (it) {
+      if (it && it.id) seenFeedIds[it.id] = true;
+    });
     session.roomData = room;
     session.isHost = Boolean(session.myPlayerId && room.hostId === session.myPlayerId);
 
     if (room.lastMoveEvent) {
       handleIncomingMove(room.lastMoveEvent);
+    }
+    if (room.lastCardEvent) {
+      handleIncomingCardEvent(room.lastCardEvent);
+    }
+    if (typeof listeners.onFeedUpdate === 'function') {
+      listeners.onFeedUpdate(room.actionFeed);
     }
 
     if (typeof listeners.onRoomUpdate === 'function') {
@@ -344,10 +409,15 @@
         },
         lobbyPlayers: [hostPlayer],
         gameState: null,
-        lastMoveEvent: null
+        lastMoveEvent: null,
+        lastCardEvent: null,
+        actionFeed: []
       };
 
       lastSeenMoveSeq = 0;
+      lastSeenCardEventId = null;
+      seenFeedIds = {};
+      localFallbackFeed = [];
       session.roomCode = code;
       session.myPlayerId = myId;
       session.isHost = true;
@@ -476,6 +546,9 @@
           room.lobbyPlayers = list.concat([guest]);
 
           lastSeenMoveSeq = 0;
+          lastSeenCardEventId = null;
+          seenFeedIds = {};
+          localFallbackFeed = [];
           session.roomCode = code;
           session.myPlayerId = guestId;
           session.isHost = false;
@@ -630,6 +703,11 @@
     initialGameState.stateVersion = room.stateVersion;
     room.gameState = sanitizeForFirebase(initialGameState);
     room.lastMoveEvent = null;
+    room.lastCardEvent = null;
+    room.actionFeed = [];
+    lastSeenCardEventId = null;
+    seenFeedIds = {};
+    localFallbackFeed = [];
     return persistRoom(room).then(function (saved) {
       return { ok: true, room: saved };
     });
@@ -673,6 +751,100 @@
     });
   }
 
+  function broadcastCardEvent(cardEventPayload) {
+    if (!cardEventPayload) return Promise.resolve(null);
+    var evId = 'ce_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    var ev = sanitizeForFirebase(
+      Object.assign({}, cardEventPayload, {
+        id: evId,
+        senderId: session.myPlayerId || 'local',
+        ts: Date.now()
+      })
+    );
+
+    handleIncomingCardEvent(ev);
+
+    if (!session.roomCode || !session.roomData) {
+      return Promise.resolve(ev);
+    }
+
+    session.roomData.lastCardEvent = ev;
+    if (session.mode === 'local') {
+      writeLocalRoom(session.roomCode, session.roomData);
+      if (channel) {
+        try {
+          channel.postMessage({ type: 'card_event', roomCode: session.roomCode, cardEvent: ev });
+        } catch (e) {
+          // Ignore postMessage failure
+        }
+      }
+      return Promise.resolve(ev);
+    }
+
+    return ensureFirebase().then(function (ctx) {
+      return ctx.api
+        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+          lastCardEvent: ev
+        })
+        .then(function () {
+          return ev;
+        });
+    });
+  }
+
+  function pushActionFeed(entryPayload) {
+    if (!entryPayload || !entryPayload.text) return Promise.resolve(null);
+    var entry = sanitizeForFirebase({
+      id:
+        entryPayload.id ||
+        'af_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+      actorId: entryPayload.actorId || session.myPlayerId || 'local',
+      actorName: entryPayload.actorName || 'ผู้เล่น',
+      actorColor: entryPayload.actorColor || '#ef4444',
+      icon: entryPayload.icon || 'megaphone',
+      text: entryPayload.text,
+      ts: Number(entryPayload.ts) || Date.now()
+    });
+
+    handleIncomingFeedEntry(entry);
+
+    if (!session.roomCode || !session.roomData) {
+      return Promise.resolve(entry);
+    }
+
+    var nextFeed = normalizeFeedList(session.roomData.actionFeed);
+    session.roomData.actionFeed = nextFeed;
+
+    if (session.mode === 'local') {
+      writeLocalRoom(session.roomCode, session.roomData);
+      if (channel) {
+        try {
+          channel.postMessage({ type: 'feed_event', roomCode: session.roomCode, feedEntry: entry });
+        } catch (e) {
+          // Ignore postMessage failure
+        }
+      }
+      return Promise.resolve(entry);
+    }
+
+    return ensureFirebase().then(function (ctx) {
+      return ctx.api
+        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+          actionFeed: nextFeed
+        })
+        .then(function () {
+          return entry;
+        });
+    });
+  }
+
+  function getActionFeed() {
+    if (session.roomData && Array.isArray(session.roomData.actionFeed)) {
+      return session.roomData.actionFeed;
+    }
+    return localFallbackFeed;
+  }
+
   function syncGameState(gameState) {
     if (!session.roomCode || !session.roomData || !gameState) return Promise.resolve();
     var nextVer = (session.roomData.stateVersion || 1) + 1;
@@ -705,6 +877,9 @@
   function leaveRoom() {
     teardownSubscription();
     lastSeenMoveSeq = 0;
+    lastSeenCardEventId = null;
+    seenFeedIds = {};
+    localFallbackFeed = [];
     session = {
       roomCode: null,
       myPlayerId: null,
@@ -714,9 +889,11 @@
     };
   }
 
-  function subscribe(onRoomUpdate, onRemoteMove) {
+  function subscribe(onRoomUpdate, onRemoteMove, onCardEvent, onFeedUpdate) {
     listeners.onRoomUpdate = onRoomUpdate || null;
     listeners.onRemoteMove = onRemoteMove || null;
+    listeners.onCardEvent = onCardEvent || null;
+    listeners.onFeedUpdate = onFeedUpdate || null;
   }
 
   function getSession() {
@@ -756,6 +933,9 @@
     updateRoomSettings: updateRoomSettings,
     startGame: startGame,
     broadcastMove: broadcastMove,
+    broadcastCardEvent: broadcastCardEvent,
+    pushActionFeed: pushActionFeed,
+    getActionFeed: getActionFeed,
     syncGameState: syncGameState,
     leaveRoom: leaveRoom,
     subscribe: subscribe

@@ -533,7 +533,55 @@
       '<circle cx="21" cy="21" r="2" fill="#92400e"/>' +
       '<circle cx="26" cy="20.5" r="2" fill="#92400e"/>' +
       '<circle cx="24" cy="23" r="2" fill="#92400e"/>' +
-      '<path d="M10 24 L13 36 H35 L38 24 Z" fill="#38bdf8" stroke="#1b1b22" stroke-width="2.5" stroke-linejoin="round"/>'
+      '<path d="M10 24 L13 36 H35 L38 24 Z" fill="#38bdf8" stroke="#1b1b22" stroke-width="2.5" stroke-linejoin="round"/>',
+
+    envelope:
+      '<rect x="6" y="13" width="36" height="24" rx="4" fill="#fbcfe8" stroke="#1b1b22" stroke-width="2.5"/>' +
+      '<polygon points="7,14 24,27 41,14" fill="#ffd24c" stroke="#1b1b22" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<circle cx="24" cy="26" r="3.2" fill="#ef4444" stroke="#1b1b22" stroke-width="1.8"/>',
+
+    flat_tire:
+      '<path d="M9 36 H39 L36 25 C34 15, 14 15, 12 25 Z" fill="#334155" stroke="#1b1b22" stroke-width="2.5" stroke-linejoin="round"/>' +
+      '<ellipse cx="24" cy="27" rx="7" ry="5" fill="#cbd5e1" stroke="#1b1b22" stroke-width="2.2"/>' +
+      '<path d="M35 16 L42 10 M38 21 L44 19" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/>',
+
+    spy_glass:
+      '<circle cx="21" cy="21" r="12" fill="#bae6fd" stroke="#1b1b22" stroke-width="2.8"/>' +
+      '<circle cx="21" cy="21" r="6" fill="#fef08a" stroke="#1b1b22" stroke-width="2"/>' +
+      '<circle cx="21" cy="21" r="2.2" fill="#1b1b22"/>' +
+      '<line x1="30" y1="30" x2="41" y2="41" stroke="#92400e" stroke-width="5" stroke-linecap="round"/>' +
+      '<line x1="30" y1="30" x2="41" y2="41" stroke="#1b1b22" stroke-width="2" stroke-linecap="round"/>',
+
+    shield_charm:
+      '<path d="M24 6 L39 12 V23 C39 33, 32 39, 24 43 C16 39, 9 33, 9 23 V12 Z" fill="#38bdf8" stroke="#1b1b22" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<path d="M24 12 L33 16 V23 C33 29, 29 33, 24 36 C19 33, 15 29, 15 23 V16 Z" fill="#ffd24c" stroke="#1b1b22" stroke-width="2"/>' +
+      '<circle cx="24" cy="23" r="3" fill="#1b1b22"/>',
+
+    reflect_mirror:
+      '<rect x="11" y="7" width="26" height="34" rx="13" fill="#bae6fd" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<path d="M16 28 L29 15 M22 15 H29 V22" fill="none" stroke="#1b1b22" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M32 31 L19 31 L24 36" fill="none" stroke="#2563eb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+
+    sale_tag:
+      '<polygon points="9,24 23,10 39,10 39,26 25,40" fill="#c084fc" stroke="#1b1b22" stroke-width="2.6" stroke-linejoin="round"/>' +
+      '<circle cx="32" cy="17" r="3" fill="#ffd24c" stroke="#1b1b22" stroke-width="2"/>' +
+      '<line x1="17" y1="29" x2="27" y2="19" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>',
+
+    piggy_bank:
+      '<circle cx="24" cy="11" r="4.5" fill="#ffd24c" stroke="#1b1b22" stroke-width="2.2"/>' +
+      '<rect x="19" y="16" width="10" height="3" rx="1.5" fill="#1b1b22"/>' +
+      '<ellipse cx="24" cy="27" rx="14" ry="11" fill="#f9a8d4" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<circle cx="37" cy="27" r="4" fill="#f472b6" stroke="#1b1b22" stroke-width="2.2"/>' +
+      '<path d="M13 18 L17 15 L19 19 Z" fill="#f472b6" stroke="#1b1b22" stroke-width="2" stroke-linejoin="round"/>' +
+      '<rect x="15" y="36" width="4.5" height="5" rx="1.5" fill="#f472b6" stroke="#1b1b22" stroke-width="2"/>' +
+      '<rect x="28" y="36" width="4.5" height="5" rx="1.5" fill="#f472b6" stroke="#1b1b22" stroke-width="2"/>' +
+      '<circle cx="30" cy="24" r="2" fill="#1b1b22"/>',
+
+    activity_feed:
+      '<rect x="8" y="9" width="32" height="30" rx="6" fill="#fffdf7" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<line x1="14" y1="17" x2="34" y2="17" stroke="#1b1b22" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<line x1="14" y1="24" x2="34" y2="24" stroke="#2563eb" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<line x1="14" y1="31" x2="27" y2="31" stroke="#16a34a" stroke-width="2.8" stroke-linecap="round"/>'
   };
 
   function getComicIcon(iconKey, size) {

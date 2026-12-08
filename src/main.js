@@ -2,6 +2,8 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
+  var APP_VERSION = 'v1.1';
+  LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
   var openModalTimer = null;
@@ -13,8 +15,13 @@
     lastHumanViewerId: null,
     awaitingHandoff: false,
     lastSeenStateVersion: 0,
-    botRunning: false
+    botRunning: false,
+    wasMyTurn: false
   };
+
+  function getSound() {
+    return LifeGrind.Sound || LifeGrind.Audio;
+  }
 
   function ensureLobbyDraft() {
     if (!lobbyDraft) {
@@ -154,8 +161,13 @@
     LifeGrind.UI.closeModal('modal-event');
     LifeGrind.UI.closeModal('modal-help');
     LifeGrind.UI.closeModal('modal-goals');
+    LifeGrind.UI.closeModal('modal-savings');
     LifeGrind.UI.closeModal('modal-backpack');
+    LifeGrind.UI.closeModal('modal-cards');
+    LifeGrind.UI.closeModal('modal-card-target');
+    LifeGrind.UI.closeModal('modal-spy-peek');
     LifeGrind.UI.closeModal('modal-turn-handoff');
+    if (LifeGrind.UI.resetLiveActionFeed) LifeGrind.UI.resetLiveActionFeed();
 
     var nameInput = document.getElementById('lobby-name-input');
     if (nameInput) nameInput.value = draft.playerName || 'คุณ';
@@ -254,13 +266,30 @@
     if (nextActor.id === viewerState.myPlayerId || nextActor.isLocalControlled) {
       viewerState.lastHumanViewerId = nextActor.id;
       viewerState.awaitingHandoff = false;
+      viewerState.wasMyTurn = true;
       syncAndRender();
+      var sndTurn = getSound();
+      if (sndTurn && sndTurn.playTurnAlert) sndTurn.playTurnAlert();
       LifeGrind.UI.showToast('ถึงเทิร์นของคุณ (' + nextActor.name + ') แล้ว!', 'success', 'sunrise');
+      notifyTurnCardDraw(nextActor);
       maybeDrawMorningEvent(nextActor);
     } else {
+      viewerState.wasMyTurn = false;
       syncAndRender();
       LifeGrind.UI.showToast('กำลังเป็นเทิร์นของ ' + nextActor.name + '...', 'normal', 'clock');
     }
+  }
+
+  function notifyTurnCardDraw(actor) {
+    if (!gameState || !actor || !gameState.lastTurnDrawResult) return;
+    var dr = gameState.lastTurnDrawResult;
+    if (dr.actorId !== actor.id) return;
+    if (dr.ok && dr.cardName) {
+      LifeGrind.UI.showToast('จั่วการ์ดเข้ามือ +1 ใบ: "' + dr.cardName + '"', 'success', 'card');
+    } else if (dr.full) {
+      LifeGrind.UI.showToast('การ์ดบนมือเต็มแล้ว (5/5 ใบ) ไม่ได้จั่วเพิ่ม', 'normal', 'warn');
+    }
+    gameState.lastTurnDrawResult = null;
   }
 
   function executeBotTurn(botActor) {
@@ -276,6 +305,7 @@
     var completeBotTurn = function () {
       viewerState.botRunning = false;
       if (!gameState || gameState.gameOver) return;
+      emitActionFeed(botActor, 'clock', botActor.name + ' จบเทิร์นแล้ว');
       if (checkAndShowGameOver()) return;
       finishTurnAdvance(botActor.name, viewerState.lastHumanViewerId);
     };
@@ -357,6 +387,7 @@
           ? active.name + ' จบเทิร์น: ' + playerEnd.notes[playerEnd.notes.length - 1]
           : active.name + ' เข้านอนจบเทิร์นแล้ว!';
       LifeGrind.UI.showToast(msg, 'success', 'moon');
+      emitActionFeed(active, 'moon', active.name + ' เข้านอนจบวัน/จบเทิร์น');
       finishTurnAdvance(active.name, prevViewerId);
     }
 
@@ -368,7 +399,6 @@
 
     if (needsWalkHome) {
       var curLoc = active.location;
-      LifeGrind.Audio.playWalk(LifeGrind.State.hasItem(active, 'motorcycle'));
       if (LifeGrind.Multiplayer && LifeGrind.Multiplayer.getSession().roomCode) {
         LifeGrind.Multiplayer.broadcastMove({
           playerId: active.id,
@@ -408,11 +438,148 @@
     checkAndShowGameOver();
   }
 
+  function emitActionFeed(actor, iconKey, text) {
+    if (!text || !LifeGrind.Multiplayer || !LifeGrind.Multiplayer.pushActionFeed) return;
+    LifeGrind.Multiplayer.pushActionFeed({
+      actorId: actor ? actor.id : viewerState.myPlayerId || 'local',
+      actorName: actor ? actor.name : 'ผู้เล่น',
+      actorColor: (actor && actor.color) || '#38bdf8',
+      icon: iconKey || 'megaphone',
+      text: text
+    });
+  }
+
+  function buildActionFeedSpec(actor, actionType, payload, res) {
+    var name = actor ? actor.name : 'ผู้เล่น';
+    var DATA = LifeGrind.DATA;
+    if (actionType === 'work' || actionType === 'work_parttime') {
+      var jobObj =
+        actionType === 'work_parttime'
+          ? DATA.JOBS_MAP[payload || 'rider']
+          : actor && actor.jobId && DATA.JOBS_MAP[actor.jobId];
+      return {
+        icon: 'briefcase',
+        text: name + ' ทำงาน' + (jobObj ? ' ' + jobObj.title : '')
+      };
+    }
+    if (actionType === 'apply_job') {
+      var apJob = DATA.JOBS_MAP && DATA.JOBS_MAP[payload];
+      return {
+        icon: 'crown',
+        text: name + ' สมัครงาน' + (apJob ? ' ' + apJob.title : 'ใหม่')
+      };
+    }
+    if (actionType === 'study') {
+      var crs = DATA.COURSES_MAP && DATA.COURSES_MAP[payload];
+      return {
+        icon: 'grad_cap',
+        text: name + ' เข้าเรียน' + (crs ? ' ' + crs.shortName : '')
+      };
+    }
+    if (actionType === 'buy_item') {
+      var it = DATA.ITEMS_MAP && DATA.ITEMS_MAP[payload];
+      return {
+        icon: (it && it.icon) || 'mall',
+        text: name + ' ซื้อ ' + (it ? it.name : 'ไอเทม')
+      };
+    }
+    if (actionType === 'buy_food') {
+      var fd = (DATA.FOOD_ACTIONS || []).find(function (f) { return f.id === payload; });
+      return {
+        icon: 'noodle',
+        text: name + ' ซื้อ' + (fd ? fd.name : 'อาหารที่ตลาด')
+      };
+    }
+    if (actionType === 'buy_consumable') {
+      var cs = DATA.CONSUMABLES_MAP && DATA.CONSUMABLES_MAP[payload];
+      return {
+        icon: 'backpack',
+        text: name + ' ซื้อ ' + (cs ? cs.name : 'ของใช้พกพา')
+      };
+    }
+    if (actionType === 'buy_mystery_card') {
+      return {
+        icon: 'gift',
+        text: name + ' เปิดซองสุ่มการ์ดปริศนา'
+      };
+    }
+    if (actionType === 'buy_action_card') {
+      var ac = DATA.ACTION_CARDS_MAP && DATA.ACTION_CARDS_MAP[payload];
+      return {
+        icon: 'card',
+        text: name + ' ซื้อการ์ด' + (ac ? ' ' + ac.name : '')
+      };
+    }
+    if (actionType === 'buy_pet') {
+      var pt = DATA.PETS_MAP && DATA.PETS_MAP[payload];
+      return {
+        icon: (pt && pt.icon) || 'pet_cat',
+        text: name + ' รับเลี้ยง ' + (pt ? pt.name : 'สัตว์เลี้ยง')
+      };
+    }
+    if (actionType === 'buy_pet_food') {
+      return { icon: 'pet_cat', text: name + ' ซื้ออาหารสัตว์เลี้ยง' };
+    }
+    if (actionType === 'mookata') {
+      var mk = (DATA.MOOKATA_ACTIONS || []).find(function (m) { return m.id === payload; });
+      return {
+        icon: 'mookata',
+        text: name + ' กิน' + (mk ? mk.name : 'หมูกระทะ')
+      };
+    }
+    if (actionType === 'leisure') {
+      var ls = (DATA.LEISURE_ACTIONS || []).find(function (l) { return l.id === payload; });
+      return {
+        icon: 'happy',
+        text: name + ' ' + (ls ? ls.name : 'เดินเล่นคลายเครียด')
+      };
+    }
+    if (actionType === 'bank_deposit' || actionType === 'atm_deposit') {
+      return {
+        icon: 'bank',
+        text: name + ' ฝากเงินที่ธนาคาร'
+      };
+    }
+    if (actionType === 'bank_withdraw') {
+      return {
+        icon: 'atm',
+        text: name + ' ถอนเงินจากธนาคาร'
+      };
+    }
+    if (actionType === 'buy_lottery') {
+      return {
+        icon: 'lottery',
+        text: name + ' เสี่ยงโชคซื้อสลากหน้าธนาคาร'
+      };
+    }
+    if (actionType === 'dorm_rest') {
+      return { icon: 'bed', text: name + ' งีบพักผ่อนที่หอพัก' };
+    }
+    if (actionType === 'eat_stock' || actionType === 'eat_backpack_food') {
+      return { icon: 'lunchbox', text: name + ' กินข้าวกล่องเสบียง' };
+    }
+    if (actionType === 'use_inhaler') {
+      return { icon: 'inhaler', text: name + ' ใช้ยาดมสมุนไพร' };
+    }
+    if (actionType === 'use_coffee') {
+      return { icon: 'coffee_can', text: name + ' ดื่มกาแฟกระป๋อง' };
+    }
+    if (actionType === 'pay_rent_debt') {
+      return { icon: 'key', text: name + ' จ่ายหนี้ค่าเช่าหอพัก' };
+    }
+    if (actionType === 'use_action_card') {
+      var uac = DATA.ACTION_CARDS_MAP && DATA.ACTION_CARDS_MAP[payload];
+      return { icon: 'card', text: name + ' ใช้การ์ด ' + (uac ? uac.name : '') };
+    }
+    return { icon: 'megaphone', text: name + ' ทำกิจกรรมเรียบร้อย' };
+  }
+
   function handleMoveLocation(locId) {
     if (!ensureMyTurn(false)) return;
     if (LifeGrind.UI.setHoveredLocation) LifeGrind.UI.setHoveredLocation(null);
 
-    if (!LifeGrind.DATA.LOCATIONS_MAP[locId]) {
+    var locInfo = LifeGrind.DATA.LOCATIONS_MAP[locId];
+    if (!locInfo) {
       LifeGrind.Audio.playError();
       LifeGrind.UI.showToast('ไม่พบสถานที่นี้', 'error');
       return;
@@ -424,13 +591,16 @@
     if (openModalTimer) clearTimeout(openModalTimer);
 
     if (locId === prevLoc) {
+      var sameStat = LifeGrind.State.getLocationStatus(locId, active.currentMinutes, active.dayOfWeek);
+      if (!sameStat.open) {
+        LifeGrind.Audio.playError();
+        LifeGrind.UI.showToast(locInfo.name + ' ปิดทำการ (เปิด ' + (sameStat.hoursText || '') + ' น.)', 'error', 'lock');
+        return;
+      }
       LifeGrind.Audio.playClick();
       LifeGrind.UI.openLocationModal(gameState, true);
       return;
     }
-
-    var hasMotoNow = LifeGrind.State.hasItem(active, 'motorcycle');
-    LifeGrind.Audio.playWalk(hasMotoNow);
 
     if (LifeGrind.Multiplayer && LifeGrind.Multiplayer.getSession().roomCode) {
       LifeGrind.Multiplayer.broadcastMove({
@@ -462,6 +632,7 @@
 
         var toastIcon = LifeGrind.State.hasItem(active, 'motorcycle') ? 'motorcycle' : 'walk';
         LifeGrind.UI.showToast(res.message, 'normal', toastIcon);
+        emitActionFeed(active, toastIcon, active.name + ' เดินไปที่ ' + locInfo.name);
 
         if (active.energy <= 20 && !res.passedOut) {
           LifeGrind.UI.showToast(
@@ -474,10 +645,20 @@
         if (res.passedOut) {
           handleEndDay(true, true, res.weeklyNotes, false);
         } else {
-          openModalTimer = setTimeout(function () {
-            if (!gameState || gameState.gameOver) return;
-            LifeGrind.UI.openLocationModal(gameState, true);
-          }, 150);
+          var arrStat = LifeGrind.State.getLocationStatus(locId, active.currentMinutes, active.dayOfWeek);
+          if (!arrStat.open) {
+            LifeGrind.Audio.playError();
+            LifeGrind.UI.showToast(
+              locInfo.name + ' ปิดทำการ (เปิด ' + (arrStat.hoursText || '') + ' น.) กดเข้าทำกิจกรรมไม่ได้',
+              'error',
+              'lock'
+            );
+          } else {
+            openModalTimer = setTimeout(function () {
+              if (!gameState || gameState.gameOver) return;
+              LifeGrind.UI.openLocationModal(gameState, true);
+            }, 150);
+          }
         }
       }
     });
@@ -505,10 +686,37 @@
       return;
     }
 
-    playOutcomeSound(res.sound);
+    var snd = getSound();
+    if (res.hospitalized || res.passedOut) {
+      if (snd) snd.playError();
+    } else if (res.leveledUp || res.questCompleted || actionType === 'apply_job') {
+      if (snd) snd.playSuccess();
+    } else if (
+      actionType === 'work' ||
+      actionType === 'work_parttime' ||
+      actionType === 'buy_item' ||
+      actionType === 'buy_food' ||
+      actionType === 'buy_consumable' ||
+      actionType === 'buy_action_card' ||
+      actionType === 'buy_mystery_card' ||
+      actionType === 'buy_pet' ||
+      actionType === 'buy_pet_food' ||
+      actionType === 'mookata' ||
+      actionType === 'leisure' ||
+      actionType === 'bank_deposit' ||
+      actionType === 'atm_deposit' ||
+      actionType === 'bank_withdraw' ||
+      actionType === 'pay_rent_debt'
+    ) {
+      if (snd) snd.playCash();
+    } else {
+      playOutcomeSound(res.sound);
+    }
     LifeGrind.UI.setNpcSpeech(curLocId, 'success', res.message);
     syncAndRender();
     pushGameStateToRoom();
+    var actFeedSpec = buildActionFeedSpec(active, actionType, payload, res);
+    emitActionFeed(active, actFeedSpec.icon, actFeedSpec.text);
 
     var extraPopups = [];
     if (res.garnished > 0) {
@@ -615,11 +823,21 @@
         if (active && (active.id === viewerState.myPlayerId || (room.mode === 'local' && active.isLocalControlled))) {
           viewerState.lastHumanViewerId = active.id;
         }
-        if (!getViewerContext().isMyTurn) {
+        var prevMyTurn = viewerState.wasMyTurn;
+        var nowMyTurn = getViewerContext().isMyTurn;
+        viewerState.wasMyTurn = nowMyTurn;
+
+        if (!nowMyTurn) {
           LifeGrind.UI.closeLocationModal();
         }
 
         syncAndRender();
+
+        if (!prevMyTurn && nowMyTurn && !gameState.gameOver) {
+          var sndRemoteTurn = getSound();
+          if (sndRemoteTurn && sndRemoteTurn.playTurnAlert) sndRemoteTurn.playTurnAlert();
+          if (active) notifyTurnCardDraw(active);
+        }
 
         if (gameState.gameOver) {
           LifeGrind.UI.renderGameOverModal(gameState);
@@ -638,7 +856,6 @@
       LifeGrind.State.getPlayerById(gameState, mv.playerId) ||
       LifeGrind.State.getActivePlayer(gameState);
     if (!actor) return;
-    LifeGrind.Audio.playWalk(LifeGrind.State.hasItem(actor, 'motorcycle'));
     LifeGrind.UI.animateActorRoute(actor, mv.route || [mv.fromLoc, mv.toLoc], gameState, {
       onComplete: function () {
         syncAndRender();
@@ -646,9 +863,79 @@
     });
   }
 
+  function handleIncomingCardEvent(ev) {
+    if (!ev) return;
+    if (LifeGrind.UI && LifeGrind.UI.showCardSplash) {
+      LifeGrind.UI.showCardSplash(ev);
+    }
+    var snd = getSound();
+    if (snd && ev.senderId && ev.senderId !== viewerState.myPlayerId) {
+      if (ev.outcome === 'blocked' || ev.outcome === 'buff') {
+        if (snd.playSuccess) snd.playSuccess();
+      } else if (ev.outcome === 'reflected' || ev.outcome === 'hit') {
+        if (snd.playError) snd.playError();
+      } else if (ev.category === 'global') {
+        if (snd.playAlert) snd.playAlert();
+      }
+    }
+  }
+
+  function executePlayCard(cardIdx, targetPlayerId) {
+    if (!ensureMyTurn(false)) return;
+    var active = LifeGrind.State.getActivePlayer(gameState);
+    if (!active) return;
+    var beforeSnap = captureActorSnapshot(active);
+    var res = LifeGrind.State.playMultiplayerCard(gameState, active, cardIdx, targetPlayerId);
+    if (!res || !res.ok) {
+      LifeGrind.Audio.playError();
+      LifeGrind.UI.showToast((res && res.error) || 'ใช้การ์ดไม่สำเร็จ', 'error');
+      return;
+    }
+
+    playOutcomeSound(res.sound === 'cash' ? 'cash' : res.sound === 'error' ? 'error' : 'success');
+    LifeGrind.UI.closeModal('modal-card-target');
+    LifeGrind.UI.closeModal('modal-cards');
+    syncAndRender();
+    pushGameStateToRoom();
+
+    if (LifeGrind.Multiplayer && LifeGrind.Multiplayer.broadcastCardEvent && res.cardEvent) {
+      LifeGrind.Multiplayer.broadcastCardEvent(res.cardEvent);
+    } else if (res.cardEvent) {
+      LifeGrind.UI.showCardSplash(res.cardEvent);
+    }
+
+    if (res.cardEvent && res.cardEvent.title) {
+      emitActionFeed(active, res.cardEvent.icon || 'card', res.cardEvent.title);
+    }
+
+    if (LifeGrind.UI.spawnStatDiffPopups) {
+      LifeGrind.UI.spawnStatDiffPopups(beforeSnap, captureActorSnapshot(active), [], 'hud');
+    }
+
+    if (res.spyTargetId) {
+      var spyTarget = LifeGrind.State.getPlayerById(gameState, res.spyTargetId);
+      if (spyTarget && LifeGrind.UI.showSpyPeekModal) {
+        LifeGrind.UI.showSpyPeekModal(gameState, spyTarget);
+      }
+    }
+
+    checkAndShowGameOver();
+  }
+
+  function handleFeedUpdate(feedList) {
+    if (LifeGrind.UI && LifeGrind.UI.renderLiveActionFeed) {
+      LifeGrind.UI.renderLiveActionFeed(feedList);
+    }
+  }
+
   function bindMultiplayer() {
     if (!LifeGrind.Multiplayer) return;
-    LifeGrind.Multiplayer.subscribe(handleRoomUpdate, handleRemoteMove);
+    LifeGrind.Multiplayer.subscribe(
+      handleRoomUpdate,
+      handleRemoteMove,
+      handleIncomingCardEvent,
+      handleFeedUpdate
+    );
   }
 
   function handleCreateRoomClick(forceLocal) {
@@ -721,6 +1008,7 @@
     viewerState.botRunning = false;
     viewerState.awaitingHandoff = false;
     viewerState.lastSeenStateVersion = 0;
+    if (LifeGrind.UI.resetLiveActionFeed) LifeGrind.UI.resetLiveActionFeed();
 
     var gs = LifeGrind.State.createInitialGameState({
       players: room.lobbyPlayers,
@@ -877,6 +1165,23 @@
 
     document.getElementById('btn-open-current-loc').addEventListener('click', function () {
       if (!ensureMyTurn(false)) return;
+      var activeCur = LifeGrind.State.getActivePlayer(gameState);
+      if (!activeCur) return;
+      var curLocInfo = LifeGrind.DATA.LOCATIONS_MAP[activeCur.location];
+      var curStat = LifeGrind.State.getLocationStatus(
+        activeCur.location,
+        activeCur.currentMinutes,
+        activeCur.dayOfWeek
+      );
+      if (!curStat.open) {
+        LifeGrind.Audio.playError();
+        LifeGrind.UI.showToast(
+          (curLocInfo ? curLocInfo.name : 'สถานที่นี้') + ' ปิดทำการ (เปิด ' + (curStat.hoursText || '') + ' น.)',
+          'error',
+          'lock'
+        );
+        return;
+      }
       LifeGrind.Audio.playClick();
       LifeGrind.UI.openLocationModal(gameState, true);
     });
@@ -891,12 +1196,15 @@
       handoffReadyBtn.addEventListener('click', function () {
         var active = LifeGrind.State.getActivePlayer(gameState);
         viewerState.awaitingHandoff = false;
+        viewerState.wasMyTurn = true;
         if (active) viewerState.lastHumanViewerId = active.id;
-        LifeGrind.Audio.playSuccess();
+        var sndHandoff = getSound();
+        if (sndHandoff && sndHandoff.playTurnAlert) sndHandoff.playTurnAlert();
         LifeGrind.UI.closeModal('modal-turn-handoff');
         syncAndRender();
         if (active) {
           LifeGrind.UI.showToast('เริ่มเทิร์นของ "' + active.name + '"!', 'success', 'sunrise');
+          notifyTurnCardDraw(active);
           maybeDrawMorningEvent(active);
         }
       });
@@ -934,16 +1242,6 @@
       });
     }
 
-    document.getElementById('btn-mute').addEventListener('click', function () {
-      var isMuted = LifeGrind.Audio.toggleMute();
-      syncAndRender();
-      LifeGrind.UI.showToast(
-        isMuted ? 'ปิดเสียงเอฟเฟกต์แล้ว' : 'เปิดเสียงเอฟเฟกต์แล้ว',
-        'normal',
-        isMuted ? 'sound_off' : 'sound_on'
-      );
-    });
-
     document.getElementById('btn-help').addEventListener('click', function () {
       LifeGrind.Audio.playClick();
       LifeGrind.UI.openModal('modal-help');
@@ -956,6 +1254,35 @@
         LifeGrind.Audio.playClick();
         var vp = LifeGrind.State.getPlayerById(gameState, getViewerContext().viewerPlayerId);
         LifeGrind.UI.renderBackpackModal(gameState, vp);
+      });
+    }
+
+    var cardsBtn = document.getElementById('btn-cards');
+    if (cardsBtn) {
+      cardsBtn.addEventListener('click', function () {
+        if (!gameState || !gameState.started || gameState.gameOver || viewerState.awaitingHandoff) return;
+        LifeGrind.Audio.playClick();
+        var ctx = getViewerContext();
+        var vp = LifeGrind.State.getPlayerById(gameState, ctx.viewerPlayerId);
+        LifeGrind.UI.renderCardsModal(gameState, vp, ctx.isMyTurn && !viewerState.awaitingHandoff);
+      });
+    }
+
+    var savingsBtn = document.getElementById('btn-savings');
+    if (savingsBtn) {
+      savingsBtn.addEventListener('click', function () {
+        if (!gameState || !gameState.started) return;
+        LifeGrind.Audio.playClick();
+        var ctx = getViewerContext();
+        LifeGrind.UI.renderSavingsModal(gameState, ctx.viewerPlayerId, true);
+      });
+    }
+
+    var toggleFeedBtn = document.getElementById('btn-toggle-feed');
+    if (toggleFeedBtn) {
+      toggleFeedBtn.addEventListener('click', function () {
+        LifeGrind.Audio.playClick();
+        LifeGrind.UI.toggleLiveActionFeed();
       });
     }
 
@@ -1009,6 +1336,22 @@
     });
 
     document.addEventListener('click', function (e) {
+      var soundToggleBtn = e.target.closest('[data-sound-toggle]');
+      if (soundToggleBtn) {
+        var sndApi = getSound();
+        var isMuted = sndApi ? sndApi.toggleMute() : false;
+        if (LifeGrind.UI.syncSoundToggleButtons) {
+          LifeGrind.UI.syncSoundToggleButtons();
+        }
+        syncAndRender();
+        LifeGrind.UI.showToast(
+          isMuted ? 'ปิดเสียงทั้งหมดแล้ว' : 'เปิดเสียงประกอบแล้ว',
+          'normal',
+          isMuted ? 'sound_off' : 'sound_on'
+        );
+        return;
+      }
+
       var prevAttr = e.target.closest('[data-avatar-prev]');
       if (prevAttr && LifeGrind.Avatar) {
         LifeGrind.Audio.playClick();
@@ -1098,11 +1441,38 @@
         syncAndRender();
         LifeGrind.UI.renderBackpackModal(gameState, activeBp);
         pushGameStateToRoom();
+        var bpFeedSpec = buildActionFeedSpec(activeBp, bpAction, bpPayload, bpRes);
+        emitActionFeed(activeBp, bpFeedSpec.icon, bpFeedSpec.text);
         LifeGrind.UI.showToast(bpRes.message, 'success');
         if (LifeGrind.UI.spawnStatDiffPopups) {
           LifeGrind.UI.spawnStatDiffPopups(bpBefore, captureActorSnapshot(activeBp), [], 'hud');
         }
         checkAndShowGameOver();
+        return;
+      }
+
+      var playCardBtn = e.target.closest('[data-play-card-idx]');
+      if (playCardBtn && !playCardBtn.disabled) {
+        if (!ensureMyTurn(false)) return;
+        var cardIdx = parseInt(playCardBtn.getAttribute('data-play-card-idx'), 10);
+        var activeCardPlayer = LifeGrind.State.getActivePlayer(gameState);
+        var cardId = activeCardPlayer && activeCardPlayer.cards ? activeCardPlayer.cards[cardIdx] : null;
+        var cardObj = cardId && LifeGrind.Cards ? LifeGrind.Cards.getCardById(cardId) : null;
+        if (!cardObj) return;
+        if (cardObj.requiresTarget) {
+          LifeGrind.Audio.playClick();
+          LifeGrind.UI.renderTargetPickerModal(gameState, cardIdx, cardObj);
+        } else {
+          executePlayCard(cardIdx, null);
+        }
+        return;
+      }
+
+      var pickTargetBtn = e.target.closest('[data-pick-target-id]');
+      if (pickTargetBtn && !pickTargetBtn.disabled) {
+        var tgtIdx = parseInt(pickTargetBtn.getAttribute('data-target-card-idx'), 10);
+        var tgtPlayerId = pickTargetBtn.getAttribute('data-pick-target-id');
+        executePlayCard(tgtIdx, tgtPlayerId);
         return;
       }
 
@@ -1147,7 +1517,11 @@
           LifeGrind.UI.closeLocationModal();
         }
         LifeGrind.UI.closeModal('modal-goals');
+        LifeGrind.UI.closeModal('modal-savings');
         LifeGrind.UI.closeModal('modal-backpack');
+        LifeGrind.UI.closeModal('modal-cards');
+        LifeGrind.UI.closeModal('modal-card-target');
+        LifeGrind.UI.closeModal('modal-spy-peek');
         LifeGrind.UI.closeModal('modal-help');
         return;
       }
@@ -1184,13 +1558,42 @@
       global.location &&
       (global.location.protocol === 'https:' || global.location.protocol === 'http:')
     ) {
-      navigator.serviceWorker.register('./sw.js').catch(function () {
-        // Ignore registration errors in restricted or offline preview contexts
-      });
+      var swContainer = navigator.serviceWorker;
+      var hadController = Boolean(swContainer.controller);
+      var swReloaded = false;
+
+      if (typeof swContainer.addEventListener === 'function') {
+        swContainer.addEventListener('controllerchange', function () {
+          if (!hadController) {
+            hadController = true;
+            return;
+          }
+          if (swReloaded) return;
+          swReloaded = true;
+          if (global.location && typeof global.location.reload === 'function') {
+            global.location.reload();
+          }
+        });
+      }
+
+      swContainer
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then(function (reg) {
+          if (reg && typeof reg.update === 'function') {
+            reg.update().catch(function () {
+              // Ignore background update check errors when offline
+            });
+          }
+        })
+        .catch(function () {
+          // Ignore registration errors in restricted or offline preview contexts
+        });
     }
   }
 
   function init() {
+    var versionEl = document.getElementById('lobby-app-version');
+    if (versionEl) versionEl.textContent = APP_VERSION;
     ensureLobbyDraft();
     gameState = LifeGrind.State.createInitialGameState(lobbyDraft);
     if (LifeGrind.Icons && LifeGrind.Icons.hydrate) {

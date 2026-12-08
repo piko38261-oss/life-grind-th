@@ -265,13 +265,23 @@
     }
 
     var curLoc = LifeGrind.DATA.LOCATIONS_MAP[activePlayer.location];
+    var curLocStat = State.getLocationStatus(
+      activePlayer.location,
+      activePlayer.currentMinutes,
+      activePlayer.dayOfWeek
+    );
     var topLocEl = document.getElementById('topbar-current-loc');
     var topOpenBtn = document.getElementById('btn-open-current-loc');
     if (topLocEl && curLoc) {
-      topLocEl.textContent = curLoc.name;
+      topLocEl.textContent = curLocStat.open ? curLoc.name : curLoc.name + ' (ปิดทำการ)';
     }
     if (topOpenBtn) {
-      topOpenBtn.disabled = !isMyTurn || awaitingHandoff;
+      topOpenBtn.disabled = !isMyTurn || awaitingHandoff || !curLocStat.open;
+    }
+
+    var savingsBtn = document.getElementById('btn-savings');
+    if (savingsBtn) {
+      savingsBtn.disabled = !gameState || !gameState.started;
     }
 
     // Character Card (Bottom Left) — Strictly Personal View Only
@@ -478,6 +488,23 @@
       bpBtn.classList.toggle('has-buff', Boolean(viewPlayer.doublePayActive));
     }
 
+    var cardsBtn = document.getElementById('btn-cards');
+    var cardsBadge = document.getElementById('hud-cards-badge');
+    var handCount = Array.isArray(viewPlayer.cards) ? viewPlayer.cards.length : 0;
+    var maxCards = LifeGrind.Cards ? LifeGrind.Cards.MAX_HAND_SIZE : 5;
+    if (cardsBadge) cardsBadge.textContent = handCount + '/' + maxCards;
+    if (cardsBtn) {
+      var fx = viewPlayer.cardEffects || {};
+      var hasCardBuff = Boolean(
+        fx.freeTravelThisTurn ||
+          fx.doubleNextWorkOrStudy ||
+          (gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0)
+      );
+      cardsBtn.disabled = awaitingHandoff;
+      cardsBtn.classList.toggle('has-items', handCount > 0);
+      cardsBtn.classList.toggle('has-buff', hasCardBuff);
+    }
+
     var travel = State.getTravelInfo(viewPlayer, curMin);
     var transportEl = document.getElementById('hud-transport');
     if (travel.bypassedRushHour) {
@@ -492,13 +519,20 @@
         travel.label;
     }
 
-    var muted = LifeGrind.Audio.isMuted();
-    document.getElementById('btn-mute').innerHTML =
-      '<span class="ci">' +
-      icon(muted ? 'sound_off' : 'sound_on', 16) +
-      '</span><span>' +
-      (muted ? 'OFF' : 'ON') +
-      '</span>';
+    var soundApi = LifeGrind.Sound || LifeGrind.Audio;
+    if (typeof syncSoundToggleButtons === 'function') syncSoundToggleButtons();
+    else if (soundApi) {
+      var muted = soundApi.isMuted();
+      var muteBtnEl = document.getElementById('btn-mute');
+      if (muteBtnEl) {
+        muteBtnEl.innerHTML =
+          '<span class="ci">' +
+          icon(muted ? 'sound_off' : 'sound_on', 16) +
+          '</span><span>' +
+          (muted ? 'OFF' : 'ON') +
+          '</span>';
+      }
+    }
 
     // Spiral Notebook (Bottom Right — Personal Goals & Quest Only)
     document.getElementById('hud-goals-pct').textContent = viewGoals.avgPct + '%';
@@ -594,9 +628,15 @@
       var alignCls = 'align-' + (loc.labelAlign || 'center');
       var offsetCls = loc.labelOffsetTop ? ' offset-top' : '';
 
+      var isClosed = !locStat.open;
+      var closedBadgeHtml = isClosed
+        ? '<span class="hotspot-closed-tag">' + escapeHtml(locStat.badge) + '</span>'
+        : '';
+
       html +=
         '<button type="button" class="map-hotspot' +
         (isHere ? ' active' : '') +
+        (isClosed ? ' hotspot-closed' : '') +
         (uiState.hoveredLocationId === loc.id ? ' is-hovered' : '') +
         '" data-move-loc="' +
         loc.id +
@@ -615,6 +655,7 @@
         '<span class="hotspot-pin" aria-hidden="true">' +
         icon(loc.icon, 18) +
         '</span>' +
+        closedBadgeHtml +
         '<div class="comic-label ' +
         alignCls +
         offsetCls +
@@ -636,7 +677,9 @@
         '<span class="comic-hours-text">' +
         escapeHtml(loc.scheduleText || '') +
         '</span>' +
-        '<span class="status-pill status-pill-open">' +
+        '<span class="status-pill ' +
+        (isClosed ? 'status-pill-closed' : 'status-pill-open') +
+        '">' +
         escapeHtml(locStat.badge) +
         '</span>' +
         '</div>' +
@@ -825,6 +868,8 @@
     var elapsedSec = 0;
     var lastTs = null;
     var lastDustTs = 0;
+    var lastStepSfxTs = 0;
+    var stepIntervalMs = hasMoto ? 210 : 240;
     var wasFacingLeft = el.classList.contains('facing-left');
 
     function triggerTurnPop() {
@@ -917,6 +962,14 @@
       if (now - lastDustTs >= 130) {
         lastDustTs = now;
         spawnDustPuff(cx, cy, wasFacingLeft);
+      }
+
+      if (now - lastStepSfxTs >= stepIntervalMs) {
+        lastStepSfxTs = now;
+        var soundApi = LifeGrind.Sound || LifeGrind.Audio;
+        if (soundApi && typeof soundApi.playStep === 'function') {
+          soundApi.playStep(hasMoto);
+        }
       }
 
       var raf = global.requestAnimationFrame || function (fn) { return setTimeout(function () { fn(Date.now()); }, 16); };
@@ -1132,7 +1185,9 @@
     }
 
     if (locId === 'market') {
+      var marketSale = Boolean(gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0);
       var marketItems = DATA.FOOD_ACTIONS.map(function (act) {
+        var effPrice = State.getEffectivePrice(act.price, gameState);
         var isNightOnly = act.marketSlot === 'night_only';
         var slotOpen = locStat.open && (!isNightOnly || locStat.nightMarketOpen);
         var effs = [];
@@ -1142,14 +1197,17 @@
         }
         if (act.stockGain > 0) effs.push({ icon: 'supply_box', text: 'เสบียง ' + (act.stockGain > 1 ? '+++' : '+') + ' (+' + act.stockGain + ' ชุด)', tone: 'good' });
         if (act.happyGain > 0) effs.push({ icon: 'happy', text: 'ความสุข + (+' + act.happyGain + '%)', tone: 'good' });
+        if (marketSale && effPrice < act.price) {
+          effs.push({ icon: 'sale_tag', text: 'โปรลดล้างสต็อก -30% (ปกติ ฿' + act.price + ')', tone: 'good' });
+        }
         effs.push({ icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(act.durationMinutes), tone: 'time' });
 
         var reqs = [
           {
             ok: slotOpen,
-            text: isNightOnly ? 'เปิดเฉพาะโต้รุ่ง 16:00-02:00 น.' : 'เปิดให้บริการ 06:00-02:00 น.'
+            text: 'ตลาดโต้รุ่งเปิดตลอด 24 ชม. (00:00 - 24:00 น.)'
           },
-          { ok: p.cash >= act.price, text: 'เงินสดพอ (฿' + act.price + ')' }
+          { ok: p.cash >= effPrice, text: 'เงินสดพอ (฿' + effPrice + ')' }
         ];
 
         return {
@@ -1157,48 +1215,79 @@
           icon: act.icon,
           name: act.name,
           shortDesc: act.description,
-          badgeText: !slotOpen ? 'ยังไม่เปิด' : '-฿' + act.price,
-          badgeIcon: !slotOpen ? 'lock' : 'cash',
+          badgeText: !slotOpen ? 'ปิดทำการ' : '-฿' + effPrice + (marketSale && effPrice < act.price ? ' (-30%)' : ''),
+          badgeIcon: !slotOpen ? 'lock' : marketSale ? 'sale_tag' : 'cash',
           badgeType: !slotOpen ? 'time' : 'money',
           effects: effs,
           requirements: reqs,
           actionType: 'buy_food',
           payload: act.id,
           ctaIcon: slotOpen ? act.icon : 'lock',
-          ctaLabel: !slotOpen
-            ? isNightOnly
-              ? 'ตลาดโต้รุ่งยังไม่ตั้งร้าน (16:00-02:00)'
-              : 'ตลาดปิด (02:00-05:59 น.)'
-            : 'ซื้อเลย (-฿' + act.price + ')',
-          disabled: !slotOpen || p.cash < act.price
+          ctaLabel: !slotOpen ? 'ปิดทำการ' : 'ซื้อเลย (-฿' + effPrice + ')',
+          disabled: !slotOpen || p.cash < effPrice
         };
       });
 
       (DATA.CONSUMABLES || []).forEach(function (cons) {
+        var consPrice = State.getEffectivePrice(cons.price, gameState);
+        var consEffs = [
+          { icon: 'energy', text: 'พลังงาน ++ (+' + cons.energyGain + '%)', tone: 'good' },
+          { icon: 'happy', text: 'ความสุข + (+' + cons.happyGain + '%)', tone: 'good' },
+          { icon: 'backpack', text: 'พกติดกระเป๋าใช้ได้ทันทีทุกที่', tone: 'info' },
+          { icon: 'clock', text: 'ซื้อไว ' + State.formatDuration(cons.durationMinutes), tone: 'time' }
+        ];
+        if (marketSale && consPrice < cons.price) {
+          consEffs.unshift({ icon: 'sale_tag', text: 'ลดล้างสต็อก -30% (ปกติ ฿' + cons.price + ')', tone: 'good' });
+        }
         marketItems.push({
           key: 'mkt_cons_' + cons.id,
           icon: cons.icon,
           name: cons.name,
           shortDesc: cons.description + ' (เก็บเข้ากระเป๋าเป้กดใช้ได้ทุกที่)',
-          badgeText: !locStat.open ? 'ตลาดปิด' : '-฿' + cons.price,
+          badgeText: !locStat.open ? 'ตลาดปิด' : '-฿' + consPrice + (marketSale && consPrice < cons.price ? ' (-30%)' : ''),
           badgeIcon: !locStat.open ? 'lock' : 'backpack',
           badgeType: !locStat.open ? 'time' : 'money',
-          effects: [
-            { icon: 'energy', text: 'พลังงาน ++ (+' + cons.energyGain + '%)', tone: 'good' },
-            { icon: 'happy', text: 'ความสุข + (+' + cons.happyGain + '%)', tone: 'good' },
-            { icon: 'backpack', text: 'พกติดกระเป๋าใช้ได้ทันทีทุกที่', tone: 'info' },
-            { icon: 'clock', text: 'ซื้อไว ' + State.formatDuration(cons.durationMinutes), tone: 'time' }
-          ],
+          effects: consEffs,
           requirements: [
-            { ok: locStat.open, text: 'เปิดให้บริการ 06:00-02:00 น.' },
-            { ok: p.cash >= cons.price, text: 'เงินสดพอ (฿' + cons.price + ')' }
+            { ok: locStat.open, text: 'เปิดตลอด 24 ชม. (00:00 - 24:00 น.)' },
+            { ok: p.cash >= consPrice, text: 'เงินสดพอ (฿' + consPrice + ')' }
           ],
           actionType: 'buy_consumable',
           payload: cons.id,
           ctaIcon: locStat.open ? cons.icon : 'lock',
-          ctaLabel: locStat.open ? 'ซื้อใส่กระเป๋า (-฿' + cons.price + ')' : 'ตลาดปิด (02:00-05:59 น.)',
-          disabled: !locStat.open || p.cash < cons.price
+          ctaLabel: locStat.open ? 'ซื้อใส่กระเป๋า (-฿' + consPrice + ')' : 'ปิดทำการ',
+          disabled: !locStat.open || p.cash < consPrice
         });
+      });
+
+      var CardsApi = LifeGrind.Cards;
+      var packPrice = CardsApi ? CardsApi.MYSTERY_PACK_PRICE : 400;
+      var maxHand = CardsApi ? CardsApi.MAX_HAND_SIZE : 5;
+      var curHand = Array.isArray(p.cards) ? p.cards.length : 0;
+      var handFull = curHand >= maxHand;
+      marketItems.push({
+        key: 'mkt_mystery_card',
+        icon: 'gift',
+        name: 'ซองสุ่มการ์ดปริศนา (฿' + packPrice + ')',
+        shortDesc: 'สุ่มรับการ์ดป่วนเพื่อน การ์ดบัฟ หรือการ์ดแก้ทาง 1 ใบเข้ามือทันที! (ถือได้สูงสุด ' + maxHand + ' ใบ)',
+        badgeText: handFull ? 'มือเต็ม (' + curHand + '/' + maxHand + ')' : !locStat.open ? 'ตลาดปิด' : '-฿' + packPrice,
+        badgeIcon: handFull ? 'warn' : !locStat.open ? 'lock' : 'card',
+        badgeType: handFull || !locStat.open ? 'time' : 'money',
+        effects: [
+          { icon: 'card', text: 'สุ่มการ์ดจากสำรับ 14 ใบ (+1 ใบเข้ามือ)', tone: 'good' },
+          { icon: 'spy_glass', text: 'อาจได้การ์ดป่วนเพื่อนหรือการ์ดสะท้อนกลับ!', tone: 'info' },
+          { icon: 'clock', text: 'จั่วทันที (10 น.)', tone: 'time' }
+        ],
+        requirements: [
+          { ok: locStat.open, text: 'เปิดให้บริการ' },
+          { ok: !handFull, text: 'ช่องการ์ดบนมือว่าง (' + curHand + '/' + maxHand + ' ใบ)' },
+          { ok: p.cash >= packPrice, text: 'เงินสดพอ (฿' + packPrice + ')' }
+        ],
+        actionType: 'buy_mystery_card',
+        payload: null,
+        ctaIcon: !locStat.open || handFull ? 'lock' : 'gift',
+        ctaLabel: handFull ? 'การ์ดบนมือเต็มแล้ว (5/5 ใบ)' : !locStat.open ? 'ตลาดปิด' : 'เปิดซองสุ่มการ์ด! (-฿' + packPrice + ')',
+        disabled: !locStat.open || handFull || p.cash < packPrice
       });
 
       return [{ id: 'market_food', icon: 'noodle', label: 'ของกิน & เสบียง', items: marketItems }];
@@ -1222,13 +1311,13 @@
             { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(moo.durationMinutes), tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.open, text: 'เปิดทุกวัน 16:30-23:30 น.' },
+            { ok: locStat.open, text: 'เปิดทุกวัน 17:00 - 24:00 น.' },
             { ok: p.cash >= moo.price, text: 'เงินสดพอ (฿' + moo.price + ')' }
           ],
           actionType: 'mookata',
           payload: moo.id,
           ctaIcon: locStat.open ? moo.icon : 'lock',
-          ctaLabel: locStat.open ? 'เปิดเตากินเลย (-฿' + moo.price + ')' : 'ร้านยังไม่เปิด (16:30-23:30 น.)',
+          ctaLabel: locStat.open ? 'เปิดเตากินเลย (-฿' + moo.price + ')' : 'ปิดทำการ (เปิด 17:00 - 24:00 น.)',
           disabled: !locStat.open || p.cash < moo.price
         };
       });
@@ -1247,7 +1336,7 @@
               key: 'moo_server_shift',
               icon: srv.icon,
               name: 'เข้ากะ ' + srv.title,
-              shortDesc: 'ทำงานเสิร์ฟเตาถ่าน 4 ชม. ที่ร้านหมูกระทะ (เปิด 16:30-23:30 น.)',
+              shortDesc: 'ทำงานเสิร์ฟเตาถ่าน 4 ชม. ที่ร้านหมูกระทะ (เปิด 17:00 - 24:00 น.)',
               badgeText: !locStat.open ? 'ร้านปิด' : '+฿' + srvPay.toLocaleString('en-US'),
               badgeIcon: !locStat.open ? 'lock' : 'cash',
               badgeType: !locStat.open ? 'time' : 'gain',
@@ -1260,13 +1349,13 @@
                 { icon: 'clock', text: 'ใช้เวลา 4 ชม.', tone: 'time' }
               ],
               requirements: [
-                { ok: locStat.open, text: 'ร้านหมูกระทะเปิด 16:30-23:30 น.' },
+                { ok: locStat.open, text: 'ร้านหมูกระทะเปิด 17:00 - 24:00 น.' },
                 { ok: p.food >= srv.foodCost, text: 'ความหิวอย่างน้อย ' + srv.foodCost + '%' }
               ],
               actionType: 'work',
               payload: null,
               ctaIcon: locStat.open ? 'waiter' : 'lock',
-              ctaLabel: locStat.open ? 'เข้ากะเสิร์ฟ 4 ชม. (+฿' + srvPay.toLocaleString('en-US') + ')' : 'ร้านเปิด 16:30-23:30 น.',
+              ctaLabel: locStat.open ? 'เข้ากะเสิร์ฟ 4 ชม. (+฿' + srvPay.toLocaleString('en-US') + ')' : 'ปิดทำการ (เปิด 17:00 - 24:00 น.)',
               disabled: !locStat.open || p.food < srv.foodCost
             }
           ]
@@ -1350,7 +1439,7 @@
               { icon: 'clock', text: 'ใช้เวลา 8 ชม.', tone: 'time' }
             ],
             requirements: [
-              { ok: canWorkNow, text: 'จ.-ศ. 08:30-17:00 น. (ก่อน 09:15 ไม่โดนหักสาย)' },
+              { ok: canWorkNow, text: 'เปิด 08:00 - 17:00 น.' },
               { ok: p.food >= cur.foodCost, text: 'ความหิวอย่างน้อย ' + cur.foodCost + '%' }
             ],
             actionType: 'work',
@@ -1358,7 +1447,7 @@
             ctaIcon: canWorkNow ? cur.icon : 'lock',
             ctaLabel: canWorkNow
               ? (isLateNow ? 'เข้ากะสาย 8 ชม. (+฿' : 'เข้ากะ 8 ชม. (+฿') + dispFullPay.toLocaleString('en-US') + ')'
-              : 'ปิดทำการ (เปิด จ.-ศ. 08:30-17:00)',
+              : 'ปิดทำการ (เปิด 08:00 - 17:00)',
             disabled: !canWorkNow || p.food < cur.foodCost
           });
 
@@ -1377,13 +1466,13 @@
               { icon: 'clock', text: 'ใช้เวลา 4 ชม.', tone: 'time' }
             ],
             requirements: [
-              { ok: canWorkNow, text: 'จ.-ศ. 08:30-17:00 น.' },
+              { ok: canWorkNow, text: 'เปิด 08:00 - 17:00 น.' },
               { ok: p.food >= 8, text: 'ความหิวอย่างน้อย 8%' }
             ],
             actionType: 'work',
             payload: '4h',
             ctaIcon: canWorkNow ? cur.icon : 'lock',
-            ctaLabel: canWorkNow ? 'เข้ากะ 4 ชม. (+฿' + dispHalfPay.toLocaleString('en-US') + ')' : 'เปิด จ.-ศ. 08:30-17:00',
+            ctaLabel: canWorkNow ? 'เข้ากะ 4 ชม. (+฿' + dispHalfPay.toLocaleString('en-US') + ')' : 'เปิด 08:00 - 17:00 น.',
             disabled: !canWorkNow || p.food < 8
           });
         } else {
@@ -1393,7 +1482,7 @@
             icon: cur.icon,
             name: 'เข้ากะ: ' + cur.title,
             shortDesc: cur.description,
-            badgeText: !canWorkNow ? 'ปิดช่วงดึก' : '+฿' + ptPay.toLocaleString('en-US'),
+            badgeText: !canWorkNow ? 'ปิดทำการ' : '+฿' + ptPay.toLocaleString('en-US'),
             badgeIcon: !canWorkNow ? 'lock' : 'cash',
             badgeType: !canWorkNow ? 'time' : 'gain',
             effects: [
@@ -1404,13 +1493,13 @@
               { icon: 'clock', text: 'ใช้เวลา 4 ชม.', tone: 'time' }
             ],
             requirements: [
-              { ok: canWorkNow, text: 'งานพาร์ทไทม์เปิดทุกวัน 06:00-02:00 น.' },
+              { ok: canWorkNow, text: 'ศูนย์จัดหางานเปิด 08:00 - 17:00 น.' },
               { ok: p.food >= cur.foodCost, text: 'ความหิวอย่างน้อย ' + cur.foodCost + '%' }
             ],
             actionType: 'work',
             payload: null,
             ctaIcon: canWorkNow ? cur.icon : 'lock',
-            ctaLabel: canWorkNow ? 'ปั่นงาน 4 ชม. (+฿' + ptPay.toLocaleString('en-US') + ')' : 'เปิด 06:00-02:00 น.',
+            ctaLabel: canWorkNow ? 'ปั่นงาน 4 ชม. (+฿' + ptPay.toLocaleString('en-US') + ')' : 'เปิด 08:00 - 17:00 น.',
             disabled: !canWorkNow || p.food < cur.foodCost
           });
         }
@@ -1433,7 +1522,7 @@
         });
       }
 
-      // เพิ่มงานเสริมไรเดอร์ 4 ชม. กดทำได้ทุกวัน 06:00-02:00 น. (ไม่ทับงานประจำ!)
+      // งานเสริมไรเดอร์ 4 ชม.
       var riderJob = DATA.JOBS_MAP.rider;
       if (riderJob) {
         var riderPay = State.getWorkPay(p, riderJob);
@@ -1441,8 +1530,8 @@
           key: 'parttime_rider',
           icon: 'motorcycle',
           name: 'จ๊อบเสริม: ไรเดอร์ 4 ชม.',
-          shortDesc: 'วิ่งรับ-ส่งอาหารได้ทุกวัน 06:00-02:00 น. แม้เป็นวันหยุดเสาร์-อาทิตย์ หรือหลังเลิกงาน! (มีมอไซค์ +฿300)',
-          badgeText: !locStat.parttimeOpen ? 'ปิด 02-06น.' : '+฿' + riderPay.toLocaleString('en-US'),
+          shortDesc: 'วิ่งรับ-ส่งอาหารเวลาทำการศูนย์จัดหางาน 08:00 - 17:00 น. (มีมอไซค์ +฿300)',
+          badgeText: !locStat.parttimeOpen ? 'ปิดทำการ' : '+฿' + riderPay.toLocaleString('en-US'),
           badgeIcon: !locStat.parttimeOpen ? 'lock' : 'motorcycle',
           badgeType: !locStat.parttimeOpen ? 'time' : 'gain',
           effects: [
@@ -1452,13 +1541,13 @@
             { icon: 'clock', text: 'ใช้เวลา 4 ชม.', tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.parttimeOpen, text: 'วิ่งงานได้ทุกวัน 06:00-02:00 น.' },
+            { ok: locStat.parttimeOpen, text: 'ศูนย์จัดหางานเปิด 08:00 - 17:00 น.' },
             { ok: p.food >= 12, text: 'ความหิวอย่างน้อย 12%' }
           ],
           actionType: 'work_parttime',
           payload: 'rider',
           ctaIcon: locStat.parttimeOpen ? 'motorcycle' : 'lock',
-          ctaLabel: locStat.parttimeOpen ? 'ออกวิ่งไรเดอร์ 4 ชม. (+฿' + riderPay.toLocaleString('en-US') + ')' : 'ปิดช่วง 02:00-05:59 น.',
+          ctaLabel: locStat.parttimeOpen ? 'ออกวิ่งไรเดอร์ 4 ชม. (+฿' + riderPay.toLocaleString('en-US') + ')' : 'ปิดทำการ (เปิด 08:00 - 17:00)',
           disabled: !locStat.parttimeOpen || p.food < 12
         });
       }
@@ -1470,7 +1559,7 @@
         var reqs = [
           {
             ok: slotOpen,
-            text: job.jobType === 'fulltime' ? 'เปิดรับ จ.-ศ. 08:30-17:00 น.' : 'เปิดรับทุกวัน 06:00-02:00 น.'
+            text: 'ศูนย์จัดหางานเปิด 08:00 - 17:00 น.'
           }
         ];
         if (job.reqCourseId) {
@@ -1514,28 +1603,38 @@
     }
 
     if (locId === 'mall') {
+      var mallSale = Boolean(gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0);
       function mapShopItem(itemId) {
         var it = DATA.ITEMS_MAP[itemId];
         var owned = State.hasItem(p, it.id);
+        var itemPrice = State.getEffectivePrice(it.price, gameState);
+        var itemEffs = [
+          { icon: 'sparkle', text: it.effectText, tone: 'good' },
+          { icon: 'happy', text: 'ความสุข ++ (+' + it.happyBonus + '%)', tone: 'good' },
+          { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(it.durationMinutes), tone: 'time' }
+        ];
+        if (!owned && mallSale && itemPrice < it.price) {
+          itemEffs.unshift({ icon: 'sale_tag', text: 'ลดล้างสต็อก -30% (ปกติ ฿' + it.price.toLocaleString('en-US') + ')', tone: 'good' });
+        }
         return {
           key: 'shop_' + it.id,
           icon: it.icon,
           name: it.name,
           shortDesc: it.description,
-          badgeText: owned ? 'มีแล้ว' : !locStat.open ? 'ห้างปิด' : '-฿' + it.price.toLocaleString('en-US'),
-          badgeIcon: owned ? 'check' : !locStat.open ? 'lock' : 'cash',
+          badgeText: owned
+            ? 'มีแล้ว'
+            : !locStat.open
+            ? 'ห้างปิด'
+            : '-฿' + itemPrice.toLocaleString('en-US') + (mallSale && itemPrice < it.price ? ' (-30%)' : ''),
+          badgeIcon: owned ? 'check' : !locStat.open ? 'lock' : mallSale ? 'sale_tag' : 'cash',
           badgeType: owned ? 'owned' : !locStat.open ? 'time' : 'money',
           owned: owned,
-          effects: [
-            { icon: 'sparkle', text: it.effectText, tone: 'good' },
-            { icon: 'happy', text: 'ความสุข ++ (+' + it.happyBonus + '%)', tone: 'good' },
-            { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(it.durationMinutes), tone: 'time' }
-          ],
+          effects: itemEffs,
           requirements: owned
             ? [{ ok: true, text: 'ซื้อเป็นเจ้าของแล้ว' }]
             : [
-                { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
-                { ok: p.cash >= it.price, text: 'เงินสด ฿' + it.price.toLocaleString('en-US') }
+                { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
+                { ok: p.cash >= itemPrice, text: 'เงินสด ฿' + itemPrice.toLocaleString('en-US') }
               ],
           actionType: 'buy_item',
           payload: it.id,
@@ -1543,9 +1642,9 @@
           ctaLabel: owned
             ? 'ซื้อเป็นเจ้าของแล้ว'
             : !locStat.open
-            ? 'ห้างปิด (เปิด 10:00-21:00 น.)'
-            : 'ซื้อเลย (-฿' + it.price.toLocaleString('en-US') + ')',
-          disabled: owned || !locStat.open || p.cash < it.price
+            ? 'ห้างปิด (เปิด 10:00 - 22:00 น.)'
+            : 'ซื้อเลย (-฿' + itemPrice.toLocaleString('en-US') + ')',
+          disabled: owned || !locStat.open || p.cash < itemPrice
         };
       }
 
@@ -1566,13 +1665,13 @@
               { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(leis.durationMinutes), tone: 'time' }
             ],
             requirements: [
-              { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
+              { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
               { ok: p.cash >= leis.price, text: 'เงินสด ฿' + leis.price }
             ],
             actionType: 'leisure',
             payload: leis.id,
             ctaIcon: locStat.open ? leis.icon : 'lock',
-            ctaLabel: locStat.open ? 'จัดกิจกรรมนี้ (-฿' + leis.price + ')' : 'ห้างเปิด 10:00-21:00 น.',
+            ctaLabel: locStat.open ? 'จัดกิจกรรมนี้ (-฿' + leis.price + ')' : 'ห้างเปิด 10:00 - 22:00 น.',
             disabled: !locStat.open || p.cash < leis.price
           };
         })
@@ -1580,12 +1679,17 @@
 
       var petsTab = (DATA.PETS || []).map(function (pet) {
         var ownedPet = (p.pets || []).indexOf(pet.id) !== -1;
+        var petPrice = State.getEffectivePrice(pet.price, gameState);
         return {
           key: 'pet_' + pet.id,
           icon: pet.icon,
           name: pet.name,
           shortDesc: pet.description,
-          badgeText: ownedPet ? 'เลี้ยงอยู่' : !locStat.open ? 'ห้างปิด' : '-฿' + pet.price.toLocaleString('en-US'),
+          badgeText: ownedPet
+            ? 'เลี้ยงอยู่'
+            : !locStat.open
+            ? 'ห้างปิด'
+            : '-฿' + petPrice.toLocaleString('en-US') + (mallSale && petPrice < pet.price ? ' (-30%)' : ''),
           badgeIcon: ownedPet ? 'check' : !locStat.open ? 'lock' : 'cash',
           badgeType: ownedPet ? 'owned' : !locStat.open ? 'time' : 'money',
           owned: ownedPet,
@@ -1597,26 +1701,27 @@
           requirements: ownedPet
             ? [{ ok: true, text: 'อยู่ในห้องหอพักป้าสมรแล้ว' }]
             : [
-                { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
-                { ok: p.cash >= pet.price, text: 'เงินสด ฿' + pet.price.toLocaleString('en-US') }
+                { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
+                { ok: p.cash >= petPrice, text: 'เงินสด ฿' + petPrice.toLocaleString('en-US') }
               ],
           actionType: 'buy_pet',
           payload: pet.id,
           ctaIcon: ownedPet ? 'check' : !locStat.open ? 'lock' : pet.icon,
-          ctaLabel: ownedPet ? 'เลี้ยงอยู่ในห้องแล้ว' : !locStat.open ? 'ห้างปิด' : 'รับเลี้ยง (-฿' + pet.price.toLocaleString('en-US') + ')',
-          disabled: ownedPet || !locStat.open || p.cash < pet.price
+          ctaLabel: ownedPet ? 'เลี้ยงอยู่ในห้องแล้ว' : !locStat.open ? 'ห้างปิด' : 'รับเลี้ยง (-฿' + petPrice.toLocaleString('en-US') + ')',
+          disabled: ownedPet || !locStat.open || p.cash < petPrice
         };
       });
 
       var hasAnyPet = p.pets && p.pets.length > 0;
       var pf = DATA.PET_FOOD;
       if (pf) {
+        var pfPrice = State.getEffectivePrice(pf.price, gameState);
         petsTab.push({
           key: 'pet_food',
           icon: pf.icon,
           name: pf.name,
           shortDesc: pf.description,
-          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + pf.price,
+          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + pfPrice,
           badgeIcon: !locStat.open ? 'lock' : 'cash',
           badgeType: !locStat.open ? 'time' : 'money',
           effects: [
@@ -1625,25 +1730,32 @@
             { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(pf.durationMinutes), tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
+            { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
             { ok: hasAnyPet, text: 'ต้องมีสัตว์เลี้ยงอย่างน้อย 1 ตัว' },
-            { ok: p.cash >= pf.price, text: 'เงินสด ฿' + pf.price }
+            { ok: p.cash >= pfPrice, text: 'เงินสด ฿' + pfPrice }
           ],
           actionType: 'buy_pet_food',
           payload: null,
           ctaIcon: locStat.open ? pf.icon : 'lock',
-          ctaLabel: !hasAnyPet ? 'รับเลี้ยงสัตว์ก่อนนะ!' : !locStat.open ? 'ห้างปิด' : 'ซื้ออาหารป้อนน้อง (-฿' + pf.price + ')',
-          disabled: !locStat.open || !hasAnyPet || p.cash < pf.price
+          ctaLabel: !hasAnyPet ? 'รับเลี้ยงสัตว์ก่อนนะ!' : !locStat.open ? 'ห้างปิด' : 'ซื้ออาหารป้อนน้อง (-฿' + pfPrice + ')',
+          disabled: !locStat.open || !hasAnyPet || p.cash < pfPrice
         });
       }
 
+      var mallCardsApi = LifeGrind.Cards;
+      var mallPackPrice = mallCardsApi ? mallCardsApi.MYSTERY_PACK_PRICE : 400;
+      var mallMaxHand = mallCardsApi ? mallCardsApi.MAX_HAND_SIZE : 5;
+      var mallCurHand = Array.isArray(p.cards) ? p.cards.length : 0;
+      var mallHandFull = mallCurHand >= mallMaxHand;
+
       var cardsAndSupplyTab = (DATA.CONSUMABLES || []).map(function (cons) {
+        var cPrice = State.getEffectivePrice(cons.price, gameState);
         return {
           key: 'mall_cons_' + cons.id,
           icon: cons.icon,
           name: cons.name,
           shortDesc: cons.description,
-          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + cons.price,
+          badgeText: !locStat.open ? 'ห้างปิด' : '-฿' + cPrice + (mallSale && cPrice < cons.price ? ' (-30%)' : ''),
           badgeIcon: !locStat.open ? 'lock' : 'backpack',
           badgeType: !locStat.open ? 'time' : 'money',
           effects: [
@@ -1653,16 +1765,41 @@
             { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(cons.durationMinutes), tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
-            { ok: p.cash >= cons.price, text: 'เงินสด ฿' + cons.price }
+            { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
+            { ok: p.cash >= cPrice, text: 'เงินสด ฿' + cPrice }
           ],
           actionType: 'buy_consumable',
           payload: cons.id,
           ctaIcon: locStat.open ? cons.icon : 'lock',
-          ctaLabel: locStat.open ? 'ซื้อใส่กระเป๋า (-฿' + cons.price + ')' : 'ห้างเปิด 10:00-21:00 น.',
-          disabled: !locStat.open || p.cash < cons.price
+          ctaLabel: locStat.open ? 'ซื้อใส่กระเป๋า (-฿' + cPrice + ')' : 'ห้างเปิด 10:00 - 22:00 น.',
+          disabled: !locStat.open || p.cash < cPrice
         };
-      }).concat(
+      }).concat([
+        {
+          key: 'mall_mystery_card',
+          icon: 'gift',
+          name: 'ซองสุ่มการ์ดปริศนา (฿' + mallPackPrice + ')',
+          shortDesc: 'สุ่มการ์ดแอ็กชัน 1 ใบเข้ามือทันที (ป่วนเพื่อน / บัฟตัวเอง / การ์ดแก้ทาง / อีเวนต์โลก)',
+          badgeText: mallHandFull ? 'มือเต็ม (' + mallCurHand + '/' + mallMaxHand + ')' : !locStat.open ? 'ห้างปิด' : '-฿' + mallPackPrice,
+          badgeIcon: mallHandFull ? 'warn' : !locStat.open ? 'lock' : 'card',
+          badgeType: mallHandFull || !locStat.open ? 'time' : 'money',
+          effects: [
+            { icon: 'card', text: 'สุ่มการ์ด 1 ใบจากสำรับ 14 ใบ', tone: 'good' },
+            { icon: 'spy_glass', text: 'ถือได้สูงสุด ' + mallMaxHand + ' ใบในมือ', tone: 'info' },
+            { icon: 'clock', text: 'เปิดซองไว (10 น.)', tone: 'time' }
+          ],
+          requirements: [
+            { ok: locStat.open, text: 'ห้างเปิด 10:00 - 22:00 น.' },
+            { ok: !mallHandFull, text: 'ช่องการ์ดบนมือว่าง (' + mallCurHand + '/' + mallMaxHand + ' ใบ)' },
+            { ok: p.cash >= mallPackPrice, text: 'เงินสด ฿' + mallPackPrice }
+          ],
+          actionType: 'buy_mystery_card',
+          payload: null,
+          ctaIcon: !locStat.open || mallHandFull ? 'lock' : 'gift',
+          ctaLabel: mallHandFull ? 'การ์ดบนมือเต็มแล้ว (5/5 ใบ)' : !locStat.open ? 'ห้างปิด' : 'เปิดซองสุ่มการ์ด! (-฿' + mallPackPrice + ')',
+          disabled: !locStat.open || mallHandFull || p.cash < mallPackPrice
+        }
+      ]).concat(
         (DATA.ACTION_CARDS || []).map(function (card) {
           return {
             key: 'mall_card_' + card.id,
@@ -1678,13 +1815,13 @@
               { icon: 'clock', text: 'ใช้เวลา ' + State.formatDuration(card.durationMinutes), tone: 'time' }
             ],
             requirements: [
-              { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00-21:00 น.' },
+              { ok: locStat.open, text: 'ห้างเปิดทุกวัน 10:00 - 22:00 น.' },
               { ok: p.cash >= card.price, text: 'เงินสด ฿' + card.price }
             ],
             actionType: 'buy_action_card',
             payload: card.id,
             ctaIcon: locStat.open ? card.icon : 'lock',
-            ctaLabel: locStat.open ? 'ซื้อการ์ดเข้ากระเป๋า (-฿' + card.price + ')' : 'ห้างเปิด 10:00-21:00 น.',
+            ctaLabel: locStat.open ? 'ซื้อการ์ดเข้ากระเป๋า (-฿' + card.price + ')' : 'ห้างเปิด 10:00 - 22:00 น.',
             disabled: !locStat.open || p.cash < card.price
           };
         })
@@ -1699,87 +1836,88 @@
     }
 
     if (locId === 'bank') {
+      var bankTilesOpen = Boolean(locStat.open && locStat.counterOpen);
       var counterTiles = [
         {
           key: 'dep_1000',
           icon: 'deposit_1k',
           name: 'ฝากเคาน์เตอร์ ฿1,000',
-          shortDesc: 'ฝากเงินสดหน้าเคาน์เตอร์ธนาคาร (จ.-ศ. 08:30-15:30 น.) รับดอกเบี้ย 2%',
-          badgeText: !locStat.counterOpen ? 'ปิดเคาน์เตอร์' : '+฿1,000',
-          badgeIcon: !locStat.counterOpen ? 'lock' : 'cash',
-          badgeType: !locStat.counterOpen ? 'time' : 'gain',
+          shortDesc: 'ฝากเงินสดหน้าเคาน์เตอร์ธนาคาร (08:30 - 15:30 น.) รับดอกเบี้ย 2%',
+          badgeText: !bankTilesOpen ? 'ปิดทำการ' : '+฿1,000',
+          badgeIcon: !bankTilesOpen ? 'lock' : 'cash',
+          badgeType: !bankTilesOpen ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย + (+2%/สัปดาห์)', tone: 'good' },
             { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.counterOpen, text: 'เคาน์เตอร์เปิด จ.-ศ. 08:30-15:30 น.' },
+            { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.cash > 0, text: 'มีเงินสดในตัว' }
           ],
           actionType: 'bank_deposit',
           payload: '1000',
-          ctaIcon: locStat.counterOpen ? 'deposit_1k' : 'lock',
-          ctaLabel: locStat.counterOpen ? 'ฝากเงิน ฿1,000 (หรือทั้งหมดที่มี)' : 'เคาน์เตอร์ปิด (ใช้แท็บตู้ ATM แทน)',
-          disabled: !locStat.counterOpen || p.cash <= 0
+          ctaIcon: bankTilesOpen ? 'deposit_1k' : 'lock',
+          ctaLabel: bankTilesOpen ? 'ฝากเงิน ฿1,000 (หรือทั้งหมดที่มี)' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)',
+          disabled: !bankTilesOpen || p.cash <= 0
         },
         {
           key: 'dep_5000',
           icon: 'deposit_5k',
           name: 'ฝากเคาน์เตอร์ ฿5,000',
-          shortDesc: 'ฝากก้อนใหญ่หน้าเคาน์เตอร์ (จ.-ศ. 08:30-15:30 น.) กินดอกเบี้ย 2% ทุกสัปดาห์',
-          badgeText: !locStat.counterOpen ? 'ปิดเคาน์เตอร์' : '+฿5,000',
-          badgeIcon: !locStat.counterOpen ? 'lock' : 'cash',
-          badgeType: !locStat.counterOpen ? 'time' : 'gain',
+          shortDesc: 'ฝากก้อนใหญ่หน้าเคาน์เตอร์ (08:30 - 15:30 น.) กินดอกเบี้ย 2% ทุกสัปดาห์',
+          badgeText: !bankTilesOpen ? 'ปิดทำการ' : '+฿5,000',
+          badgeIcon: !bankTilesOpen ? 'lock' : 'cash',
+          badgeType: !bankTilesOpen ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย ++ (+2%/สัปดาห์)', tone: 'good' },
             { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.counterOpen, text: 'เคาน์เตอร์เปิด จ.-ศ. 08:30-15:30 น.' },
+            { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.cash > 0, text: 'มีเงินสดในตัว' }
           ],
           actionType: 'bank_deposit',
           payload: '5000',
-          ctaIcon: locStat.counterOpen ? 'deposit_5k' : 'lock',
-          ctaLabel: locStat.counterOpen ? 'ฝากเงินสูงสุด ฿5,000' : 'เคาน์เตอร์ปิด (ใช้แท็บตู้ ATM แทน)',
-          disabled: !locStat.counterOpen || p.cash <= 0
+          ctaIcon: bankTilesOpen ? 'deposit_5k' : 'lock',
+          ctaLabel: bankTilesOpen ? 'ฝากเงินสูงสุด ฿5,000' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)',
+          disabled: !bankTilesOpen || p.cash <= 0
         },
         {
           key: 'lottery_ticket',
           icon: 'lottery',
           name: 'แผงหวยหน้าธนาคาร',
-          shortDesc: 'เปิดขายพร้อมเคาน์เตอร์ จ.-ศ. 08:30-15:30 น. (ลุ้นแจ็กพอต +฿3,500)',
-          badgeText: p.lotteryUsedThisWeek ? 'ซื้อแล้ว' : !locStat.counterOpen ? 'แผงปิด' : '-฿200',
-          badgeIcon: p.lotteryUsedThisWeek ? 'check' : !locStat.counterOpen ? 'lock' : 'cash',
-          badgeType: p.lotteryUsedThisWeek ? 'owned' : !locStat.counterOpen ? 'time' : 'money',
+          shortDesc: 'เปิดขายพร้อมธนาคาร 08:30 - 15:30 น. (ลุ้นแจ็กพอต +฿3,500)',
+          badgeText: p.lotteryUsedThisWeek ? 'ซื้อแล้ว' : !bankTilesOpen ? 'ปิดทำการ' : '-฿200',
+          badgeIcon: p.lotteryUsedThisWeek ? 'check' : !bankTilesOpen ? 'lock' : 'cash',
+          badgeType: p.lotteryUsedThisWeek ? 'owned' : !bankTilesOpen ? 'time' : 'money',
           owned: p.lotteryUsedThisWeek,
           effects: [
             { icon: 'sparkle', text: 'ลุ้นโชค +++ (สูงสุด +฿3,500)', tone: 'info' },
             { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.counterOpen, text: 'แผงหวยเปิด จ.-ศ. 08:30-15:30 น.' },
+            { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: !p.lotteryUsedThisWeek, text: 'จำกัดสัปดาห์ละ 1 ใบ' },
             { ok: p.cash >= 200, text: 'เงินสด ฿200' }
           ],
           actionType: 'buy_lottery',
           payload: null,
-          ctaIcon: p.lotteryUsedThisWeek ? 'check' : !locStat.counterOpen ? 'lock' : 'lottery',
+          ctaIcon: p.lotteryUsedThisWeek ? 'check' : !bankTilesOpen ? 'lock' : 'lottery',
           ctaLabel: p.lotteryUsedThisWeek
             ? 'ซื้อหวยสัปดาห์นี้ไปแล้ว'
-            : !locStat.counterOpen
-            ? 'แผงหวยเปิด จ.-ศ. 08:30-15:30 น.'
+            : !bankTilesOpen
+            ? 'ปิดทำการ (เปิด 08:30 - 15:30 น.)'
             : 'จัดไป 1 ใบ (-฿200)',
-          disabled: !locStat.counterOpen || p.lotteryUsedThisWeek || p.cash < 200
+          disabled: !bankTilesOpen || p.lotteryUsedThisWeek || p.cash < 200
         },
         {
           key: 'bank_card_lucky',
           icon: 'card_lucky',
           name: 'การ์ดเลขเด็ดเจ้าแม่ (พกพา)',
           shortDesc: 'การ์ดแอ็กชันเก็บเข้ากระเป๋าเป้ กดขูดลุ้นโชค ฿300-฿1,800 เมื่อไหร่ก็ได้!',
-          badgeText: !locStat.counterOpen ? 'แผงปิด' : '-฿350',
-          badgeIcon: !locStat.counterOpen ? 'lock' : 'backpack',
-          badgeType: !locStat.counterOpen ? 'time' : 'money',
+          badgeText: !bankTilesOpen ? 'ปิดทำการ' : '-฿350',
+          badgeIcon: !bankTilesOpen ? 'lock' : 'backpack',
+          badgeType: !bankTilesOpen ? 'time' : 'money',
           effects: [
             { icon: 'cash', text: 'ลุ้นรางวัลทันที +฿300 ถึง +฿1,800', tone: 'good' },
             { icon: 'happy', text: 'ความสุข +8%', tone: 'good' },
@@ -1787,89 +1925,90 @@
             { icon: 'clock', text: 'ใช้เวลา 20 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: locStat.counterOpen, text: 'แผงเปิด จ.-ศ. 08:30-15:30 น.' },
+            { ok: bankTilesOpen, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.cash >= 350, text: 'เงินสด ฿350' }
           ],
           actionType: 'buy_action_card',
           payload: 'card_lucky_number',
-          ctaIcon: locStat.counterOpen ? 'card_lucky' : 'lock',
-          ctaLabel: locStat.counterOpen ? 'ซื้อการ์ดเลขเด็ด (-฿350)' : 'เปิด จ.-ศ. 08:30-15:30 น.',
-          disabled: !locStat.counterOpen || p.cash < 350
+          ctaIcon: bankTilesOpen ? 'card_lucky' : 'lock',
+          ctaLabel: bankTilesOpen ? 'ซื้อการ์ดเลขเด็ด (-฿350)' : 'เปิด 08:30 - 15:30 น.',
+          disabled: !bankTilesOpen || p.cash < 350
         }
       ];
 
+      var atmOpenNow = Boolean(locStat.open && locStat.atmOpen);
       var atmTiles = [
         {
           key: 'atm_dep_1000',
           icon: 'atm',
           name: 'ฝากตู้ ATM ฿1,000',
-          shortDesc: 'ฝากเงินสดผ่านตู้หน้าธนาคาร ใช้บริการได้ตลอด 24 ชม. (15 นาที)',
-          badgeText: 'ATM 24ชม.',
-          badgeIcon: 'atm',
-          badgeType: 'gain',
+          shortDesc: 'ฝากเงินสดผ่านตู้ ATM ธนาคาร (เปิด 08:30 - 15:30 น.)',
+          badgeText: !atmOpenNow ? 'ปิดทำการ' : '+฿1,000',
+          badgeIcon: !atmOpenNow ? 'lock' : 'atm',
+          badgeType: !atmOpenNow ? 'time' : 'gain',
           effects: [
             { icon: 'interest', text: 'ดอกเบี้ย + (+2%/สัปดาห์)', tone: 'good' },
             { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: true, text: 'ตู้ ATM เปิดตลอด 24 ชม.' },
+            { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.cash > 0, text: 'มีเงินสดในตัว' }
           ],
           actionType: 'atm_deposit',
           payload: '1000',
-          ctaIcon: 'atm',
-          ctaLabel: 'ฝากตู้ ATM สูงสุด ฿1,000',
-          disabled: p.cash <= 0
+          ctaIcon: atmOpenNow ? 'atm' : 'lock',
+          ctaLabel: atmOpenNow ? 'ฝากตู้ ATM สูงสุด ฿1,000' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)',
+          disabled: !atmOpenNow || p.cash <= 0
         },
         {
           key: 'wd_1000',
           icon: 'atm',
           name: 'ถอน ATM ฿1,000',
-          shortDesc: 'กดเงินสดจากตู้ ATM หน้าธนาคารได้ตลอด 24 ชม.',
-          badgeText: 'ATM 24ชม.',
-          badgeIcon: 'atm',
+          shortDesc: 'กดเงินสดจากตู้ ATM ธนาคาร (เปิด 08:30 - 15:30 น.)',
+          badgeText: !atmOpenNow ? 'ปิดทำการ' : '-฿1,000',
+          badgeIcon: !atmOpenNow ? 'lock' : 'atm',
           badgeType: 'time',
           effects: [
             { icon: 'cash', text: 'เงินสด + (+฿1,000)', tone: 'info' },
             { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: true, text: 'ตู้ ATM เปิดตลอด 24 ชม.' },
+            { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.bank > 0, text: 'มีเงินในบัญชี (' + formatMoney(p.bank) + ')' }
           ],
           actionType: 'bank_withdraw',
           payload: '1000',
-          ctaIcon: 'atm',
-          ctaLabel: 'ถอน ATM ฿1,000',
-          disabled: p.bank <= 0
+          ctaIcon: atmOpenNow ? 'atm' : 'lock',
+          ctaLabel: atmOpenNow ? 'ถอน ATM ฿1,000' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)',
+          disabled: !atmOpenNow || p.bank <= 0
         },
         {
           key: 'wd_5000',
           icon: 'atm',
           name: 'ถอน ATM ฿5,000',
-          shortDesc: 'กดเงินสดก้อนใหญ่ไปถอยคอมฯ หรือมอเตอร์ไซค์ที่ห้างได้ตลอด 24 ชม.!',
-          badgeText: 'ATM 24ชม.',
-          badgeIcon: 'atm',
+          shortDesc: 'กดเงินสดก้อนใหญ่จากบัญชี (เปิด 08:30 - 15:30 น.)',
+          badgeText: !atmOpenNow ? 'ปิดทำการ' : '-฿5,000',
+          badgeIcon: !atmOpenNow ? 'lock' : 'atm',
           badgeType: 'time',
           effects: [
             { icon: 'cash', text: 'เงินสด ++ (+฿5,000)', tone: 'info' },
             { icon: 'clock', text: 'ใช้เวลา 15 นาที', tone: 'time' }
           ],
           requirements: [
-            { ok: true, text: 'ตู้ ATM เปิดตลอด 24 ชม.' },
+            { ok: atmOpenNow, text: 'ธนาคารเปิด 08:30 - 15:30 น.' },
             { ok: p.bank > 0, text: 'มีเงินในบัญชี (' + formatMoney(p.bank) + ')' }
           ],
           actionType: 'bank_withdraw',
           payload: '5000',
-          ctaIcon: 'atm',
-          ctaLabel: 'ถอน ATM สูงสุด ฿5,000',
-          disabled: p.bank <= 0
+          ctaIcon: atmOpenNow ? 'atm' : 'lock',
+          ctaLabel: atmOpenNow ? 'ถอน ATM สูงสุด ฿5,000' : 'ปิดทำการ (เปิด 08:30 - 15:30 น.)',
+          disabled: !atmOpenNow || p.bank <= 0
         }
       ];
 
       return [
-        { id: 'bank_atm', icon: 'atm', label: 'ตู้ ATM (24 ชม.)', items: atmTiles },
-        { id: 'bank_acc', icon: 'bank', label: 'เคาน์เตอร์ & หวย', items: counterTiles }
+        { id: 'bank_acc', icon: 'bank', label: 'เคาน์เตอร์ & หวย', items: counterTiles },
+        { id: 'bank_atm', icon: 'atm', label: 'ตู้ ATM (08:30-15:30)', items: atmTiles }
       ];
     }
 
@@ -2120,16 +2259,10 @@
     var hoursBadgeEl = document.getElementById('location-hours-badge');
     if (hoursBadgeEl) {
       var locStat = LifeGrind.State.getLocationStatus(loc.id, p.currentMinutes, p.dayOfWeek);
-      hoursBadgeEl.textContent = (loc.scheduleText || '') + ' • ' + locStat.badge;
+      hoursBadgeEl.textContent = 'เวลาเปิด-ปิด: ' + (loc.scheduleText || '') + ' • ' + locStat.badge;
       hoursBadgeEl.className =
         'loc-hours-badge' +
-        (!locStat.open
-          ? ' is-closed'
-          : locStat.mode === 'atm_only'
-          ? ' is-atm'
-          : locStat.isLateForFulltime || locStat.mode === 'locked' || locStat.mode === 'morning_limited'
-          ? ' is-late'
-          : '');
+        (!locStat.open ? ' is-closed' : '');
     }
 
     var tabs = getLocationTabsAndItems(gameState, loc.id);
@@ -2364,6 +2497,115 @@
   function renderGoalsModal(gameState, viewerPlayer) {
     document.getElementById('goals-body').innerHTML = renderPersonalGoalsHtml(viewerPlayer, gameState);
     openModal('modal-goals');
+  }
+
+  function renderSavingsModal(gameState, viewerPlayerId, openIfClosed) {
+    var body = document.getElementById('savings-modal-body');
+    if (!body || !gameState) return;
+    var Avatar = LifeGrind.Avatar;
+    var players = Array.isArray(gameState.players) ? gameState.players.slice() : [];
+
+    players.sort(function (a, b) {
+      var bankDiff = Math.max(0, Math.round(b.bank || 0)) - Math.max(0, Math.round(a.bank || 0));
+      if (bankDiff !== 0) return bankDiff;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+
+    var rowsHtml = players
+      .map(function (pl, idx) {
+        var savings = Math.max(0, Math.round(pl.bank || 0));
+        var isMe = viewerPlayerId && pl.id === viewerPlayerId;
+        var theme = Avatar ? Avatar.getBgTheme(pl.appearance && pl.appearance.bgColor) : { bg: '#e2e8f0' };
+        var avHtml = Avatar ? Avatar.renderCustomAvatarSVG(pl.appearance, 44) : '';
+        return (
+          '<div class="savings-rank-row' +
+          (idx === 0 ? ' is-leader' : '') +
+          (isMe ? ' is-me' : '') +
+          '">' +
+          '<span class="savings-rank-badge">#' +
+          (idx + 1) +
+          '</span>' +
+          '<div class="savings-avatar-frame" style="background:' +
+          escapeHtml(theme.bg) +
+          ';">' +
+          avHtml +
+          '</div>' +
+          '<div class="savings-player-info">' +
+          '<span>' +
+          escapeHtml(pl.name) +
+          '</span>' +
+          (isMe ? '<span class="savings-you-tag">คุณ</span>' : '') +
+          '</div>' +
+          '<span class="savings-amount-pill">เงินเก็บ: ฿' +
+          savings.toLocaleString('en-US') +
+          '</span>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    body.innerHTML =
+      '<p class="savings-subnote">เปิดเผยเฉพาะยอด <strong>เงินเก็บในธนาคาร</strong> ของผู้เล่นทุกคน (ปิดข้อมูลเงินสด การ์ด พลังงาน และสถานะอื่น)</p>' +
+      '<div class="savings-rank-list">' +
+      (rowsHtml || '<p>ยังไม่มีข้อมูลผู้เล่นในห้อง</p>') +
+      '</div>';
+
+    if (openIfClosed !== false) {
+      openModal('modal-savings');
+    }
+  }
+
+  var renderedFeedIds = {};
+  var feedCollapsed = false;
+
+  function resetLiveActionFeed() {
+    renderedFeedIds = {};
+    renderLiveActionFeed([]);
+  }
+
+  function toggleLiveActionFeed() {
+    feedCollapsed = !feedCollapsed;
+    var panel = document.getElementById('live-action-feed');
+    var btn = document.getElementById('btn-toggle-feed');
+    if (panel) panel.classList.toggle('is-collapsed', feedCollapsed);
+    if (btn) {
+      btn.textContent = feedCollapsed ? 'กาง' : 'พับ';
+      btn.setAttribute('aria-expanded', feedCollapsed ? 'false' : 'true');
+    }
+  }
+
+  function renderLiveActionFeed(feedList) {
+    if (typeof document === 'undefined') return;
+    var listEl = document.getElementById('live-action-feed-list');
+    if (!listEl) return;
+
+    var items = Array.isArray(feedList) ? feedList.slice(0, 5) : [];
+    if (!items.length) {
+      listEl.innerHTML = '<div class="live-feed-empty">ยังไม่มีกิจกรรมล่าสุด</div>';
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map(function (it) {
+        var isNew = Boolean(it.id && !renderedFeedIds[it.id]);
+        if (it.id) renderedFeedIds[it.id] = true;
+        return (
+          '<div class="live-feed-item' +
+          (isNew ? ' is-new' : '') +
+          '">' +
+          '<span class="live-feed-dot" style="background:' +
+          escapeHtml(it.actorColor || '#38bdf8') +
+          ';"></span>' +
+          '<span class="ci live-feed-icon">' +
+          icon(it.icon || 'megaphone', 14) +
+          '</span>' +
+          '<span class="live-feed-msg">' +
+          escapeHtml(it.text || '') +
+          '</span>' +
+          '</div>'
+        );
+      })
+      .join('');
   }
 
   function renderDaySummaryModal(gameState, report) {
@@ -2605,8 +2847,31 @@
     }, 950);
   }
 
+  function syncSoundToggleButtons() {
+    var soundApi = LifeGrind.Sound || LifeGrind.Audio;
+    var muted = soundApi ? Boolean(soundApi.isMuted()) : false;
+    var btns = document.querySelectorAll('[data-sound-toggle]');
+    for (var i = 0; i < btns.length; i++) {
+      var btn = btns[i];
+      btn.classList.toggle('is-muted', muted);
+      btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      if (btn.id === 'btn-mute') {
+        btn.innerHTML =
+          '<span class="ci">' +
+          icon(muted ? 'sound_off' : 'sound_on', 16) +
+          '</span><span>' +
+          (muted ? 'OFF' : 'ON') +
+          '</span>';
+      } else {
+        btn.innerHTML =
+          '<span class="ci">' + icon(muted ? 'sound_off' : 'sound_on', 16) + '</span>';
+      }
+    }
+  }
+
   function renderLobby(draft, isMpConfigured) {
     if (!draft || !LifeGrind.Avatar) return;
+    syncSoundToggleButtons();
     var Avatar = LifeGrind.Avatar;
     var State = LifeGrind.State;
     var ap = draft.appearance || Avatar.getDefaultAppearance();
@@ -2692,6 +2957,7 @@
 
   function renderWaitingRoom(room, myPlayerId) {
     if (!room || !LifeGrind.Avatar) return;
+    syncSoundToggleButtons();
     var Avatar = LifeGrind.Avatar;
     var State = LifeGrind.State;
 
@@ -2982,6 +3248,293 @@
     openModal('modal-backpack');
   }
 
+  var cardSplashTimer = null;
+  var spyCountdownTimer = null;
+
+  function renderCardsModal(gameState, viewerPlayer, canPlayNow) {
+    var body = document.getElementById('cards-modal-body');
+    var countEl = document.getElementById('cards-modal-count');
+    if (!body || !gameState) return;
+
+    var State = LifeGrind.State;
+    var Cards = LifeGrind.Cards;
+    var p = viewerPlayer || State.getActivePlayer(gameState);
+    if (!p || !Cards) return;
+
+    var cards = Array.isArray(p.cards) ? p.cards : [];
+    var maxHand = Cards.MAX_HAND_SIZE || 5;
+    if (countEl) countEl.textContent = cards.length + '/' + maxHand;
+
+    var fx = p.cardEffects || {};
+    var activeBuffPills = [];
+    if (fx.freeTravelThisTurn) {
+      activeBuffPills.push('<span class="buff-pill buff-gold"><span class="ci">' + icon('motorcycle', 15) + '</span> พี่วินเจ้าถิ่น: เดินทางฟรีทั้งเทิร์น</span>');
+    }
+    if (fx.doubleNextWorkOrStudy) {
+      activeBuffPills.push('<span class="buff-pill buff-gold"><span class="ci">' + icon('sparkle', 15) + '</span> ดวงพุ่งสายมู: ทำงาน/เรียนรอบหน้า x2</span>');
+    }
+    if (fx.doubleTravelEnergyActive || fx.doubleTravelEnergyNextTurn) {
+      activeBuffPills.push('<span class="buff-pill buff-debt"><span class="ci">' + icon('flat_tire', 15) + '</span> ยางแตก/พายุ: ค่าแรงเดินทาง x2</span>');
+    }
+    if (gameState.marketSaleOwnerId && (gameState.marketSaleDiscount || 0) > 0) {
+      activeBuffPills.push('<span class="buff-pill buff-gold"><span class="ci">' + icon('sale_tag', 15) + '</span> ตลาดนัดลดล้างสต็อก -30%!</span>');
+    }
+
+    var opponents = (gameState.players || []).filter(function (op) {
+      return op && op.id !== p.id;
+    });
+
+    var cardsHtml = '';
+    if (!cards.length) {
+      cardsHtml =
+        '<div class="cards-hand-empty"><span class="ci">' +
+        icon('card', 22) +
+        '</span> ยังไม่มีการ์ดบนมือ — รอรับฟรี +1 ใบเมื่อวนกลับมาถึงเทิร์นของคุณ หรือแวะซื้อซองสุ่ม (฿400) ที่ตลาดนัด/ห้าง!</div>';
+    } else {
+      cardsHtml = cards
+        .map(function (cardId, idx) {
+          var card = Cards.getCardById(cardId);
+          if (!card) return '';
+          var cat = Cards.getCategoryMeta(card.category);
+          var isPassive = Boolean(cat.passive);
+          var needsTarget = Boolean(cat.requiresTarget);
+          var noTargets = needsTarget && opponents.length === 0;
+          var btnDisabled = !canPlayNow || noTargets;
+
+          var footerHtml = isPassive
+            ? '<div class="card-passive-pill">ติดตัวอัตโนมัติ (ทำงานเองเมื่อถูกป่วน)</div>'
+            : '<button type="button" class="btn-comic ' +
+              (card.category === 'attack'
+                ? 'btn-comic-red'
+                : card.category === 'buff'
+                ? 'btn-comic-start-green'
+                : 'btn-comic-cyan') +
+              ' mp-card-use-btn" data-play-card-idx="' +
+              idx +
+              '"' +
+              (btnDisabled ? ' disabled' : '') +
+              '>' +
+              escapeHtml(!canPlayNow ? 'รอถึงเทิร์นคุณก่อน' : noTargets ? 'ไม่มีเพื่อนในห้อง' : needsTarget ? 'เลือกเพื่อนป่วน!' : 'ใช้การ์ดนี้!') +
+              '</button>';
+
+          return (
+            '<div class="mp-card cat-' +
+            escapeHtml(card.category) +
+            '">' +
+            '<div class="mp-card-head">' +
+            '<span class="card-cat-badge cat-' +
+            escapeHtml(card.category) +
+            '">' +
+            escapeHtml(cat.label) +
+            '</span>' +
+            '<span style="font-size:10px;font-weight:900;color:#475569;">#' +
+            (idx + 1) +
+            '</span>' +
+            '</div>' +
+            '<div class="mp-card-icon-wrap"><span class="ci">' +
+            icon(card.icon, 32) +
+            '</span></div>' +
+            '<h4 class="mp-card-title">' +
+            escapeHtml(card.name) +
+            '</h4>' +
+            '<p class="mp-card-desc">' +
+            escapeHtml(card.description || card.desc || '') +
+            '</p>' +
+            footerHtml +
+            '</div>'
+          );
+        })
+        .join('');
+    }
+
+    body.innerHTML =
+      '<div class="cards-modal-hint">' +
+      '<span><span class="ci">' +
+      icon('card', 15) +
+      '</span> จั่วฟรี +1 ใบเมื่อถึงเทิร์นของคุณ (ถือสูงสุด ' +
+      maxHand +
+      ' ใบ) หรือซื้อซองสุ่ม ฿400 ที่ตลาดนัด/ห้าง</span>' +
+      '<span>' +
+      escapeHtml(canPlayNow ? 'เทิร์นของคุณ: กดใช้การ์ดได้ทันที!' : 'โหมดดูการ์ด: ใช้ได้เมื่อถึงเทิร์นคุณ') +
+      '</span>' +
+      '</div>' +
+      (activeBuffPills.length ? '<div class="cards-active-buffs">' + activeBuffPills.join('') + '</div>' : '') +
+      '<div class="cards-hand-tray">' +
+      cardsHtml +
+      '</div>';
+
+    openModal('modal-cards');
+  }
+
+  function renderTargetPickerModal(gameState, cardIdx, cardObj) {
+    var body = document.getElementById('card-target-body');
+    if (!body || !gameState || !cardObj) return;
+    var State = LifeGrind.State;
+    var Avatar = LifeGrind.Avatar;
+    var active = State.getActivePlayer(gameState);
+    if (!active) return;
+
+    var opponents = (gameState.players || []).filter(function (pl) {
+      return pl && pl.id !== active.id;
+    });
+
+    var cardsGrid = opponents
+      .map(function (fr) {
+        var theme = Avatar ? Avatar.getBgTheme(fr.appearance && fr.appearance.bgColor) : { bg: '#e2e8f0' };
+        var avHtml = Avatar ? Avatar.renderCustomAvatarSVG(fr.appearance, 64) : '';
+        return (
+          '<button type="button" class="target-friend-btn" data-pick-target-id="' +
+          escapeHtml(fr.id) +
+          '" data-target-card-idx="' +
+          cardIdx +
+          '">' +
+          '<div class="target-friend-avatar" style="background:' +
+          escapeHtml(theme.bg) +
+          ';">' +
+          avHtml +
+          '</div>' +
+          '<div class="target-friend-name"><span class="target-color-dot" style="background:' +
+          escapeHtml(fr.color || '#ef4444') +
+          ';"></span><span>' +
+          escapeHtml(fr.name) +
+          '</span></div>' +
+          '<span class="target-friend-sub">เลือกคนนี้!</span>' +
+          '</button>'
+        );
+      })
+      .join('');
+
+    body.innerHTML =
+      '<div class="target-picker-card-preview">' +
+      '<span class="ci">' +
+      icon(cardObj.icon, 28) +
+      '</span>' +
+      '<div><strong>' +
+      escapeHtml(cardObj.name) +
+      '</strong><div style="font-size:11.5px;color:#475569;">' +
+      escapeHtml(cardObj.description || cardObj.desc || '') +
+      '</div></div>' +
+      '</div>' +
+      '<div class="target-picker-grid">' +
+      (cardsGrid || '<p>ไม่พบเพื่อนคนอื่นในห้อง</p>') +
+      '</div>';
+
+    openModal('modal-card-target');
+  }
+
+  function showSpyPeekModal(gameState, targetPlayer) {
+    var body = document.getElementById('spy-peek-body');
+    if (!body || !gameState || !targetPlayer) return;
+    var State = LifeGrind.State;
+    var Avatar = LifeGrind.Avatar;
+    var g = State.getGoals(targetPlayer, gameState);
+    var theme = Avatar ? Avatar.getBgTheme(targetPlayer.appearance && targetPlayer.appearance.bgColor) : { bg: '#ede9fe' };
+    var avHtml = Avatar ? Avatar.renderCustomAvatarSVG(targetPlayer.appearance, 56) : '';
+
+    body.innerHTML =
+      '<div class="spy-peek-top">' +
+      '<div class="target-friend-avatar" style="width:56px;height:56px;background:' +
+      escapeHtml(theme.bg) +
+      ';">' +
+      avHtml +
+      '</div>' +
+      '<div><strong style="font-size:16px;">' +
+      escapeHtml(targetPlayer.name) +
+      '</strong><div style="font-size:12px;color:#6d28d9;font-weight:800;">เห็นได้เฉพาะหน้าจอของคุณเท่านั้น!</div></div>' +
+      '</div>' +
+      '<div class="spy-cash-box"><span>เงินสดในมือ:</span><span>฿' +
+      Math.round(targetPlayer.cash || 0).toLocaleString('en-US') +
+      '</span></div>' +
+      '<div class="spy-goals-grid">' +
+      '<div class="spy-goal-pill"><span>เงินเก็บสุทธิ</span><strong>' +
+      g.moneyPct +
+      '%</strong></div>' +
+      '<div class="spy-goal-pill"><span>การงาน</span><strong>' +
+      g.careerPct +
+      '%</strong></div>' +
+      '<div class="spy-goal-pill"><span>การศึกษา</span><strong>' +
+      g.educationPct +
+      '%</strong></div>' +
+      '<div class="spy-goal-pill"><span>ความสุข</span><strong>' +
+      g.happinessPct +
+      '%</strong></div>' +
+      '</div>' +
+      '<div class="spy-countdown-wrap">' +
+      '<div class="spy-countdown-label">หน้าต่างลับจะปิดอัตโนมัติใน <span id="spy-countdown-sec">6</span> วินาที</div>' +
+      '<div class="spy-countdown-track"><div id="spy-countdown-fill"></div></div>' +
+      '</div>';
+
+    openModal('modal-spy-peek');
+    if (spyCountdownTimer) clearInterval(spyCountdownTimer);
+    var remainMs = 6000;
+    spyCountdownTimer = setInterval(function () {
+      remainMs -= 200;
+      var modalEl = document.getElementById('modal-spy-peek');
+      if (!modalEl || modalEl.classList.contains('hidden') || remainMs <= 0) {
+        clearInterval(spyCountdownTimer);
+        spyCountdownTimer = null;
+        if (remainMs <= 0) closeModal('modal-spy-peek');
+        return;
+      }
+      var secEl = document.getElementById('spy-countdown-sec');
+      var fillEl = document.getElementById('spy-countdown-fill');
+      if (secEl) secEl.textContent = String(Math.ceil(remainMs / 1000));
+      if (fillEl) fillEl.style.width = Math.max(0, (remainMs / 6000) * 100) + '%';
+    }, 200);
+  }
+
+  function showCardSplash(ev) {
+    if (typeof document === 'undefined' || !ev) return;
+    var overlay = document.getElementById('card-splash-overlay');
+    if (!overlay) return;
+
+    var outcomeClass =
+      ev.outcome === 'blocked'
+        ? 'is-blocked'
+        : ev.outcome === 'reflected'
+        ? 'is-reflected'
+        : 'cat-' + (ev.category || 'buff');
+
+    var kickerText =
+      ev.outcome === 'blocked'
+        ? 'COUNTER BLOCKED!'
+        : ev.outcome === 'reflected'
+        ? 'CARD REFLECTED!'
+        : ev.category === 'attack'
+        ? 'ATTACK CARD!'
+        : ev.category === 'global'
+        ? 'GLOBAL EVENT CARD!'
+        : 'BUFF CARD ACTIVATED!';
+
+    overlay.innerHTML =
+      '<div class="card-splash-banner ' +
+      escapeHtml(outcomeClass) +
+      '">' +
+      '<div class="card-splash-icon"><span class="ci">' +
+      icon(ev.icon || 'card', 36) +
+      '</span></div>' +
+      '<div class="card-splash-text">' +
+      '<span class="card-splash-kicker">' +
+      escapeHtml(kickerText) +
+      '</span>' +
+      '<div class="card-splash-title">' +
+      escapeHtml(ev.title || ev.cardName || 'ใช้การ์ด!') +
+      '</div>' +
+      '<div class="card-splash-sub">' +
+      escapeHtml(ev.subtitle || '') +
+      '</div>' +
+      '</div>' +
+      '</div>';
+
+    overlay.classList.remove('hidden');
+    if (cardSplashTimer) clearTimeout(cardSplashTimer);
+    cardSplashTimer = setTimeout(function () {
+      overlay.classList.add('hidden');
+      overlay.innerHTML = '';
+      cardSplashTimer = null;
+    }, 3000);
+  }
+
   function spawnFloatingPopup(text, tone, anchorKey, delayMs) {
     if (typeof document === 'undefined') return;
     var layer = document.getElementById('floating-popup-layer');
@@ -3190,6 +3743,10 @@
     if (uiState.locationModalOpen) {
       renderLocationModal(gameState);
     }
+    var savModal = document.getElementById('modal-savings');
+    if (savModal && !savModal.classList.contains('hidden')) {
+      renderSavingsModal(gameState, viewerCtx && viewerCtx.viewerPlayerId, false);
+    }
   }
 
   LifeGrind.UI = {
@@ -3259,6 +3816,7 @@
     },
     toggleNotebookView: toggleNotebookView,
     flashQuestComplete: flashQuestComplete,
+    syncSoundToggleButtons: syncSoundToggleButtons,
     setNpcSpeech: setNpcSpeech,
     showToast: showToast,
     openModal: openModal,
@@ -3272,9 +3830,17 @@
     renderWaitingRoom: renderWaitingRoom,
     renderTurnHandoffModal: renderTurnHandoffModal,
     renderBackpackModal: renderBackpackModal,
+    renderCardsModal: renderCardsModal,
+    renderTargetPickerModal: renderTargetPickerModal,
+    showSpyPeekModal: showSpyPeekModal,
+    showCardSplash: showCardSplash,
     spawnFloatingPopup: spawnFloatingPopup,
     spawnStatDiffPopups: spawnStatDiffPopups,
     renderGoalsModal: renderGoalsModal,
+    renderSavingsModal: renderSavingsModal,
+    renderLiveActionFeed: renderLiveActionFeed,
+    toggleLiveActionFeed: toggleLiveActionFeed,
+    resetLiveActionFeed: resetLiveActionFeed,
     renderDaySummaryModal: renderDaySummaryModal,
     renderWeekSummaryModal: renderWeekSummaryModal,
     renderEventModal: renderEventModal,

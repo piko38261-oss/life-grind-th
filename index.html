@@ -22,7 +22,7 @@
     href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./src/styles.css?v=15" />
+  <link rel="stylesheet" href="./src/styles.css?v=20" />
 </head>
 <body>
   <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
@@ -65,6 +65,13 @@
       <div class="topbar-right">
         <span id="topbar-room-badge" class="topbar-room-badge">LOCAL</span>
         <div id="topbar-turn-queue" class="topbar-turn-queue" aria-label="ลำดับคิวผู้เล่น"></div>
+        <button id="btn-savings" class="btn-cap btn-cap-savings" type="button" title="ส่องเงินเก็บเพื่อนในห้อง">
+          <span class="ci" data-comic-icon="piggy_bank" data-icon-size="16"></span>
+          <span>ส่องเงินเก็บ</span>
+        </button>
+        <button id="btn-topbar-mute" class="btn-cap btn-cap-sound" data-sound-toggle="1" type="button" title="เปิด/ปิดเสียงทั้งหมด" aria-pressed="false">
+          <span class="ci" data-comic-icon="sound_on" data-icon-size="16"></span>
+        </button>
         <button id="btn-open-current-loc" class="btn-cap btn-cap-gold" type="button">
           <span class="ci" data-comic-icon="door" data-icon-size="16"></span>
           <span>เข้า <strong id="topbar-current-loc">หอพักป้าสมร</strong></span>
@@ -126,6 +133,15 @@
             <span id="map-waiting-text">กำลังเป็นเทิร์นของ... กรุณารอคิว</span>
           </div>
         </div>
+
+        <!-- แถบแจ้งเตือนการกระทำแบบเรียลไทม์ด้านขวาของแผนที่ (พับ/กางได้) -->
+        <aside id="live-action-feed" class="live-action-feed" aria-label="กิจกรรมล่าสุดในห้อง">
+          <div class="live-feed-head">
+            <span class="live-feed-title"><span class="ci" data-comic-icon="activity_feed" data-icon-size="14"></span> กิจกรรมล่าสุด</span>
+            <button id="btn-toggle-feed" class="btn-toggle-feed" type="button" aria-expanded="true">พับ</button>
+          </div>
+          <div id="live-action-feed-list" class="live-feed-list"></div>
+        </aside>
       </div>
     </main>
 
@@ -343,6 +359,16 @@
           <span class="backpack-lbl">กระเป๋า</span>
           <span id="hud-backpack-badge" class="backpack-badge">0</span>
         </button>
+        <button
+          id="btn-cards"
+          class="backpack-btn cards-hud-btn"
+          type="button"
+          title="การ์ดบนมือ (ป่วนเพื่อน / บัฟ / แก้ทาง สูงสุด 5 ใบ)"
+        >
+          <span class="ci" data-comic-icon="card" data-icon-size="26"></span>
+          <span class="backpack-lbl">การ์ดบนมือ</span>
+          <span id="hud-cards-badge" class="backpack-badge cards-badge">0/5</span>
+        </button>
 
         <div class="watch-meta">
           <div class="watch-top-badges">
@@ -359,7 +385,7 @@
               <span class="ci" data-comic-icon="moon" data-icon-size="16"></span>
               <span>เข้านอน / จบเทิร์น</span>
             </button>
-            <button id="btn-mute" class="btn-comic btn-comic-square" type="button" title="เปิด/ปิดเสียง">
+            <button id="btn-mute" class="btn-comic btn-comic-square" data-sound-toggle="1" type="button" title="เปิด/ปิดเสียงทั้งหมด" aria-pressed="false">
               ON
             </button>
             <button id="btn-help" class="btn-comic btn-comic-square" type="button" title="คู่มือ & เริ่มใหม่">
@@ -468,7 +494,12 @@
       <!-- ฝั่งซ้าย: แต่งตัวละคร & เลือกจุดเริ่มต้นชีวิต -->
       <div class="lobby-left">
         <div class="lobby-head">
-          <span class="comic-eyebrow">STEP 1 // CHARACTER &amp; ROOM ENTRY</span>
+          <div class="lobby-head-row">
+            <span class="comic-eyebrow">STEP 1 // CHARACTER &amp; ROOM ENTRY</span>
+            <button id="btn-lobby-mute" class="btn-comic btn-comic-sound-sm" data-sound-toggle="1" type="button" title="เปิด/ปิดเสียงทั้งหมด" aria-pressed="false">
+              <span class="ci" data-comic-icon="sound_on" data-icon-size="16"></span>
+            </button>
+          </div>
           <h1 class="lobby-title">แต่งตัวละคร &amp; เลือกสายชีวิต</h1>
         </div>
 
@@ -647,6 +678,9 @@
           <div class="waiting-count-wrap">
             <span id="waiting-mode-pill" class="mp-mode-badge">LOCAL TEST</span>
             <span id="waiting-player-count" class="waiting-count-pill">1/6 คน</span>
+            <button id="btn-waiting-mute" class="btn-comic btn-comic-sound-sm" data-sound-toggle="1" type="button" title="เปิด/ปิดเสียงทั้งหมด" aria-pressed="false">
+              <span class="ci" data-comic-icon="sound_on" data-icon-size="16"></span>
+            </button>
           </div>
         </div>
 
@@ -728,6 +762,21 @@
           </button>
         </div>
       </div>
+
+      <div class="lobby-version-bar">
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v1.1</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal ส่องเงินเก็บเพื่อน (Players' Savings Leaderboard - เปิดเผยเฉพาะยอดเงินเก็บ) -->
+  <div id="modal-savings" class="modal-backdrop hidden">
+    <div class="comic-modal modal-savings-window">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="piggy_bank" data-icon-size="22"></span> ส่องเงินเก็บเพื่อน (Savings Leaderboard)</h2>
+        <button class="btn-comic-close" data-close-modal="modal-savings" type="button">X</button>
+      </div>
+      <div id="savings-modal-body" class="modal-body"></div>
     </div>
   </div>
 
@@ -814,8 +863,8 @@
       </div>
       <div class="modal-body help-body">
         <p><strong>1. เป้าหมายชนะ:</strong> ผู้เล่น 2–6 คนแข่งกันดัน 4 เกจ (เงินเก็บสุทธิ, ความสุข, การศึกษา, การงาน) ครบตามเป้าที่หัวห้องตั้งไว้ก่อนเป็นผู้ชนะ!</p>
-        <p><strong>2. โหมดเทสเปิด 24 ชม.:</strong> ทั้ง 7 สถานที่เปิดให้บริการ 24 ชั่วโมงทุกวัน ไม่ล็อกเวลา ไม่หักเงินเข้างานสาย และไม่มีรถติดช่วงเร่งด่วนเพื่อให้เทสระบบได้คล่อง</p>
-        <p><strong>3. ความลับ &amp; ตัวละครบนแผนที่:</strong> แผนที่จะแสดงเฉพาะตัวละครของเจ้าของเทิร์นปัจจุบันเท่านั้น และปิดข้อมูลลับ (เงิน, สุขภาพ, เควสต์) ของผู้เล่นอื่น</p>
+        <p><strong>2. เวลาเปิด-ปิดสถานที่:</strong> หอพักป้าสมร &amp; ตลาดโต้รุ่งเปิด 24 ชม. • มหาวิทยาลัย &amp; ศูนย์จัดหางานเปิด 08:00–17:00 น. • ธนาคารเปิด 08:30–15:30 น. • ห้างเปิด 10:00–22:00 น. • ร้านหมูกระทะเปิด 17:00–24:00 น.</p>
+        <p><strong>3. ความลับ &amp; ส่องเงินเก็บ:</strong> ปิดข้อมูลส่วนตัวของผู้เล่นอื่น แต่กดปุ่ม <strong>ส่องเงินเก็บ</strong> เพื่อเช็กอันดับเงินออมในธนาคาร หรือใช้การ์ดป่วนเพื่อนได้</p>
         <p><strong>4. ไม่มีจับเวลาเทิร์น:</strong> เจ้าของเทิร์นเดินและทำกิจกรรมได้อิสระจนกว่าจะกด <strong>เข้านอน / จบเทิร์น</strong> เพื่อส่งไม้ต่อให้ผู้เล่นคนถัดไป</p>
       </div>
       <div class="modal-footer modal-footer-between">
@@ -828,20 +877,57 @@
     </div>
   </div>
 
+  <!-- Modal การ์ดบนมือ & แอ็กชันป่วนเพื่อน (Horizontal Hand Drawer) -->
+  <div id="modal-cards" class="modal-backdrop hidden">
+    <div class="comic-modal modal-cards-window">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="card" data-icon-size="22"></span> การ์ดบนมือ (<span id="cards-modal-count">0/5</span>)</h2>
+        <button class="btn-comic-close" data-close-modal="modal-cards" type="button">X</button>
+      </div>
+      <div id="cards-modal-body" class="modal-body cards-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal เลือกเป้าหมายป่วนเพื่อน (แสดงเฉพาะตัวละครและชื่อ ไม่แสดงเงินหรือค่าพลัง) -->
+  <div id="modal-card-target" class="modal-backdrop hidden">
+    <div class="comic-modal modal-target-window">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="spy_glass" data-icon-size="22"></span> เลือกเพื่อนที่จะโดนการ์ดนี้!</h2>
+        <button class="btn-comic-close" data-close-modal="modal-card-target" type="button">X</button>
+      </div>
+      <div id="card-target-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal สายสืบแอบส่อง (Private Spy Peek แสดงเฉพาะผู้เล่นที่ใช้การ์ด 6 วินาที) -->
+  <div id="modal-spy-peek" class="modal-backdrop hidden">
+    <div class="comic-modal spy-peek-modal">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="spy_glass" data-icon-size="22"></span> ข้อมูลลับสายสืบ (ส่วนตัวเท่านั้น)</h2>
+        <button class="btn-comic-close" data-close-modal="modal-spy-peek" type="button">X</button>
+      </div>
+      <div id="spy-peek-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Splash Notification กลางจอ 3 วินาทีเมื่อมีการใช้การ์ดป่วน/บัฟ/สะท้อน/กันได้ -->
+  <div id="card-splash-overlay" class="card-splash-overlay hidden" aria-live="assertive"></div>
+
   <!-- Scripts (เรียงลำดับตาม dependency) -->
-  <script src="./src/data/locations.js?v=15"></script>
+  <script src="./src/data/locations.js?v=19"></script>
   <script src="./src/data/education.js?v=15"></script>
   <script src="./src/data/items.js?v=15"></script>
   <script src="./src/data/jobs.js?v=15"></script>
   <script src="./src/data/events.js?v=15"></script>
   <script src="./src/data/quests.js?v=15"></script>
-  <script src="./src/icons.js?v=15"></script>
+  <script src="./src/icons.js?v=19"></script>
   <script src="./src/avatar.js?v=15"></script>
-  <script src="./src/audio.js?v=15"></script>
-  <script src="./src/state.js?v=15"></script>
+  <script src="./src/sound.js?v=17"></script>
+  <script src="./src/cards.js?v=18"></script>
+  <script src="./src/state.js?v=19"></script>
   <script src="./src/ai.js?v=15"></script>
-  <script src="./src/multiplayer.js?v=16"></script>
-  <script src="./src/ui.js?v=15"></script>
-  <script src="./src/main.js?v=15"></script>
+  <script src="./src/multiplayer.js?v=19"></script>
+  <script src="./src/ui.js?v=19"></script>
+  <script src="./src/main.js?v=20"></script>
 </body>
 </html>

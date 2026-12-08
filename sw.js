@@ -1,26 +1,28 @@
+const CACHE_NAME = 'life-grind-th-v1.1';
+
 (function () {
   'use strict';
 
-  var CACHE_NAME = 'life-grind-th-v17';
   var PRECACHE_ASSETS = [
     './',
     './index.html',
     './manifest.json',
-    './src/styles.css?v=15',
-    './src/data/locations.js?v=15',
+    './src/styles.css?v=20',
+    './src/data/locations.js?v=19',
     './src/data/education.js?v=15',
     './src/data/items.js?v=15',
     './src/data/jobs.js?v=15',
     './src/data/events.js?v=15',
     './src/data/quests.js?v=15',
-    './src/icons.js?v=15',
+    './src/icons.js?v=19',
     './src/avatar.js?v=15',
-    './src/audio.js?v=15',
-    './src/state.js?v=15',
+    './src/sound.js?v=17',
+    './src/cards.js?v=18',
+    './src/state.js?v=19',
     './src/ai.js?v=15',
-    './src/multiplayer.js?v=16',
-    './src/ui.js?v=15',
-    './src/main.js?v=15',
+    './src/multiplayer.js?v=19',
+    './src/ui.js?v=19',
+    './src/main.js?v=20',
     './assets/app-icon.png',
     './assets/app-icon.jpg',
     './assets/icon-192.png',
@@ -78,49 +80,30 @@
     var url = new URL(req.url);
     if (url.origin !== self.location.origin) return;
 
-    // Network-first for HTML page navigations (offline fallback -> ./index.html)
-    if (
-      req.mode === 'navigate' ||
-      (req.headers.get('accept') || '').indexOf('text/html') !== -1
-    ) {
-      event.respondWith(
-        fetch(req)
-          .then(function (res) {
-            if (res && res.ok) {
-              var copy = res.clone();
-              caches.open(CACHE_NAME).then(function (cache) {
-                cache.put(req, copy);
-              });
-            }
-            return res;
-          })
-          .catch(function () {
-            return caches.match(req).then(function (cached) {
-              return cached || caches.match('./index.html');
-            });
-          })
-      );
-      return;
-    }
-
-    // Stale-while-revalidate for local static JS, CSS, JSON, and image assets
+    // Network-First: ดึงไฟล์ล่าสุดจากเน็ตก่อนเสมอ บันทึกทับแคช แล้วค่อย fallback ตอนออฟไลน์
     event.respondWith(
-      caches.match(req).then(function (cached) {
-        var networkFetch = fetch(req)
-          .then(function (res) {
-            if (res && res.ok) {
-              var copy = res.clone();
-              caches.open(CACHE_NAME).then(function (cache) {
-                cache.put(req, copy);
-              });
+      fetch(req)
+        .then(function (res) {
+          if (res && res.ok) {
+            var copy = res.clone();
+            caches.open(CACHE_NAME).then(function (cache) {
+              cache.put(req, copy);
+            });
+          }
+          return res;
+        })
+        .catch(function () {
+          return caches.match(req).then(function (cached) {
+            if (cached) return cached;
+            if (
+              req.mode === 'navigate' ||
+              (req.headers && (req.headers.get('accept') || '').indexOf('text/html') !== -1)
+            ) {
+              return caches.match('./index.html');
             }
-            return res;
-          })
-          .catch(function () {
-            return cached;
+            return undefined;
           });
-        return cached || networkFetch;
-      })
+        })
     );
   });
 })();
