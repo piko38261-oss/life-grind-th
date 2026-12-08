@@ -1,0 +1,32 @@
+{
+  "name": "วัยรุ่นสร้างตัว // LIFE GRIND TH",
+  "short_name": "วัยรุ่นสร้างตัว",
+  "description": "เกมจำลองชีวิตวัยรุ่นสร้างตัวสไตล์การ์ตูนคอมิก วางแผนทำงาน เรียน และบริหารเวลา 24 ชม.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#253447",
+  "theme_color": "#f6eedb",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "./assets/app-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/app-icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

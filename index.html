@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <title>วัยรุ่นสร้างตัว // LIFE GRIND TH</title>
+  <meta name="theme-color" content="#f6eedb" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="วัยรุ่นสร้างตัว" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./assets/app-icon.png" />
+  <link rel="alternate icon" type="image/jpeg" href="./assets/app-icon.jpg" />
+  <link rel="apple-touch-icon" href="./assets/app-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./src/styles.css?v=15" />
+</head>
+<body>
+  <!-- หน้าจอแจ้งเตือนหมุนโทรศัพท์เป็นแนวนอนสำหรับมือถือ -->
+  <div id="rotate-device-overlay" class="rotate-device-overlay" role="alert" aria-live="polite">
+    <div class="rotate-card">
+      <div class="rotate-phone-wrap" aria-hidden="true">
+        <svg class="rotate-phone-svg" viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+          <rect x="28" y="14" width="40" height="68" rx="9" fill="#5cc6f2" stroke="#1b1b22" stroke-width="4" />
+          <rect x="33" y="22" width="30" height="46" rx="4" fill="#f6eedb" stroke="#1b1b22" stroke-width="2.5" />
+          <circle cx="48" cy="75" r="3" fill="#1b1b22" />
+          <path d="M12 46 C12 24, 28 10, 48 10" fill="none" stroke="#ffd24c" stroke-width="4.5" stroke-linecap="round" />
+          <polygon points="48,4 58,11 47,16" fill="#ffd24c" stroke="#1b1b22" stroke-width="2.2" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <h2>กรุณาหมุนโทรศัพท์เป็นแนวนอนเพื่อเล่นเกม</h2>
+      <p>วัยรุ่นสร้างตัว // LIFE GRIND TH รองรับการเล่นเต็มจอแนวนอน (Landscape Mode)</p>
+    </div>
+  </div>
+
+  <div id="app" class="app-shell">
+    <!-- 1. แถบหัวหนังสือการ์ตูน + พื้นที่แผนที่เมืองแบบเต็มจอ -->
+    <header class="comic-topbar" aria-label="แถบหัวเกม">
+      <div class="topbar-title-wrap">
+        <svg class="title-sparkle sparkle-left" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M14 2 L16.5 11.5 L26 14 L16.5 16.5 L14 26 L11.5 16.5 L2 14 L11.5 11.5 Z" fill="#ffd24c" stroke="#1b1b22" stroke-width="2" />
+          <line x1="3" y1="5" x2="8" y2="8" stroke="#1b1b22" stroke-width="2.2" stroke-linecap="round" />
+        </svg>
+        <h1 class="comic-main-title">วัยรุ่นสร้างตัว <span>// LIFE GRIND TH</span></h1>
+        <svg class="title-sparkle sparkle-right" viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="12" x2="18" y2="6" stroke="#1b1b22" stroke-width="2.5" stroke-linecap="round" />
+          <line x1="5" y1="17" x2="20" y2="17" stroke="#ffd24c" stroke-width="2.8" stroke-linecap="round" />
+        </svg>
+
+        <div id="topbar-turn-banner" class="topbar-callout topbar-turn-banner">
+          <span class="ci" data-comic-icon="megaphone" data-icon-size="16"></span>
+          <span id="topbar-turn-text">กำลังรอเริ่มเกม...</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="topbar-room-badge" class="topbar-room-badge">LOCAL</span>
+        <div id="topbar-turn-queue" class="topbar-turn-queue" aria-label="ลำดับคิวผู้เล่น"></div>
+        <button id="btn-open-current-loc" class="btn-cap btn-cap-gold" type="button">
+          <span class="ci" data-comic-icon="door" data-icon-size="16"></span>
+          <span>เข้า <strong id="topbar-current-loc">หอพักป้าสมร</strong></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="map-stage" aria-label="แผนที่เมือง">
+      <div class="map-viewport">
+        <div id="town-board" class="town-board" data-time-period="morning">
+          <img
+            id="town-map-img"
+            class="town-map-img"
+            src="./assets/town-map.jpg"
+            alt="แผนที่เมือง วัยรุ่นสร้างตัว"
+            draggable="false"
+            onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='./assets/town-map.png';}"
+          />
+
+          <!-- เอฟเฟกต์แสงเวลา 4 ช่วง & ไฟหน้าต่าง/โคมไฟตอนกลางคืน -->
+          <div id="map-atmosphere" class="map-atmosphere" aria-hidden="true"></div>
+          <div id="map-night-lights" class="map-night-lights" aria-hidden="true">
+            <span class="night-lamp lamp-dorm-1"></span>
+            <span class="night-lamp lamp-dorm-2"></span>
+            <span class="night-lamp lamp-uni"></span>
+            <span class="night-lamp lamp-mall-1"></span>
+            <span class="night-lamp lamp-mall-2"></span>
+            <span class="night-lamp lamp-job"></span>
+            <span class="night-lamp lamp-market-1"></span>
+            <span class="night-lamp lamp-market-2"></span>
+            <span class="night-lamp lamp-mookata"></span>
+            <span class="night-lamp lamp-bank"></span>
+            <span class="night-street-lamp st-1"></span>
+            <span class="night-street-lamp st-2"></span>
+            <span class="night-street-lamp st-3"></span>
+            <span class="night-street-lamp st-4"></span>
+          </div>
+
+          <!-- วงแหวนเรืองแสงบอกตำแหน่งปัจจุบันบนพื้นถนน -->
+          <div id="active-ground-ring" class="active-ground-ring" aria-hidden="true"></div>
+
+          <!-- พื้นที่คลิกโปร่งใส 7 อาคาร -->
+          <div id="map-nodes" class="map-nodes"></div>
+
+          <!-- ฝุ่นการ์ตูนใต้เท้าขณะวิ่งตามถนน -->
+          <div id="map-dust-layer" class="map-dust-layer" aria-hidden="true"></div>
+
+          <!-- ตัวละครการ์ตูนเต็มตัว (แสดงเฉพาะเจ้าของเทิร์นปัจจุบันเพียง 1 ตัวบนแผนที่) -->
+          <div id="avatar-active" class="map-char char-active is-idle" title="ตัวละครเจ้าของเทิร์นปัจจุบัน">
+            <div class="char-nametag"><span id="map-active-name">คุณ</span></div>
+            <div class="char-sprite-flip">
+              <div id="map-active-sprite" class="char-sprite-host"></div>
+            </div>
+          </div>
+
+          <!-- แถบแจ้งสถานะเมื่อกำลังรอคิวเพื่อน -->
+          <div id="map-waiting-banner" class="map-waiting-banner hidden" aria-live="polite">
+            <span class="ci" data-comic-icon="clock" data-icon-size="16"></span>
+            <span id="map-waiting-text">กำลังเป็นเทิร์นของ... กรุณารอคิว</span>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 2. หน้าต่างสถานที่แบบแบ่งครึ่งซ้าย-ขวา (Split-Screen Location Modal) -->
+    <section
+      id="modal-location"
+      class="location-overlay hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="location-modal-title"
+    >
+      <div id="location-window" class="location-window">
+        <!-- แถบบนซ้าย-ขวาของหน้าต่างสถานที่ -->
+        <header id="location-header" class="location-header">
+          <div class="location-header-left">
+            <button
+              id="btn-close-location"
+              class="btn-exit-green"
+              type="button"
+              title="กลับแผนที่เมือง (ESC)"
+            >
+              <span class="ci" data-comic-icon="exit" data-icon-size="18"></span>
+              <span>ออก</span>
+            </button>
+            <div id="location-tabs" class="location-tabs"></div>
+          </div>
+
+          <div class="location-header-title">
+            <span id="location-modal-icon" class="loc-head-icon"></span>
+            <div>
+              <h2 id="location-modal-title">หอพักป้าสมร</h2>
+              <p id="location-modal-sub">ที่ซุกหัวนอน &amp; เก็บเสบียง</p>
+              <span id="location-hours-badge" class="loc-hours-badge"></span>
+            </div>
+          </div>
+        </header>
+
+        <!-- เนื้อหาแบ่งซ้าย 52% / ขวา 48% -->
+        <div class="location-split">
+          <!-- ฝั่งซ้าย 52%: ตารางไอคอน 3 คอลัมน์ + กล่องรายละเอียด Inspector -->
+          <div class="loc-left-pane">
+            <div class="loc-grid-wrap">
+              <div id="location-grid" class="item-grid-3col"></div>
+            </div>
+            <aside id="location-inspector" class="inspector-panel"></aside>
+          </div>
+
+          <!-- ฝั่งขวา 48%: ฉากร้านค้า, NPC และกรอบคำพูดการ์ตูน -->
+          <div class="loc-right-pane">
+            <div id="location-speech" class="npc-speech-bubble"></div>
+            <div id="location-scene" class="scene-stage"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. แถบ HUD ล่าง 3 การ์ดแยกชัดเจน (3-Card Hand-Drawn Bottom HUD) -->
+    <footer class="bottom-hud" aria-label="แถบสถานะผู้เล่น">
+      <!-- การ์ดซ้าย: การ์ดสถานะตัวละคร (พื้นครีม #f6eedb ขอบดำหนา) -->
+      <div id="hud-char-card" class="hud-char-card">
+        <div id="hud-char-portrait-frame" class="char-portrait-frame">
+          <img
+            id="hud-char-img"
+            class="char-portrait-img"
+            src="./assets/avatar-player.jpg"
+            alt="รูปตัวละคร"
+          />
+          <div id="hud-char-svg-fallback" class="char-portrait-fallback hidden"></div>
+        </div>
+        <div class="char-main">
+          <div class="char-top-row">
+            <div class="char-identity">
+              <strong id="hud-char-name">คุณ (วัยรุ่นสร้างตัว)</strong>
+              <span id="hud-job-mini" class="char-job-pill"></span>
+              <span id="hud-star-score" class="star-score-pill" title="คะแนนดาวรวม (Star Score)">
+                <span class="ci" data-comic-icon="star_gold" data-icon-size="13"></span>
+                <strong id="hud-star-val">0</strong>
+              </span>
+            </div>
+          </div>
+
+          <div class="char-job-exp-row">
+            <span class="exp-badge"><span class="ci" data-comic-icon="star_xp" data-icon-size="12"></span> <span id="hud-job-lv">Lv.1</span></span>
+            <div class="exp-track" title="Job EXP (ครบ 100% ค่าจ้างเพิ่ม +15%)">
+              <div id="hud-job-exp-bar" class="exp-fill" style="width: 0%"></div>
+            </div>
+            <span id="hud-job-exp-txt" class="exp-txt">EXP 0%</span>
+          </div>
+
+          <div class="char-money-row">
+            <span id="hud-cash" class="cash-pill"></span>
+            <span id="hud-bank" class="bank-pill"></span>
+            <span id="hud-edu-mini" class="edu-pill"></span>
+            <span id="hud-food-stock" class="stock-tag">เสบียง: 1 กล่อง</span>
+          </div>
+
+          <div class="char-bars-with-mood">
+            <div id="mood-thermometer" class="mood-thermo" title="ปรอทวัดอารมณ์รวม">
+              <div class="mood-thermo-tube">
+                <div id="mood-thermo-fill" class="mood-thermo-fill" style="height: 69%"></div>
+              </div>
+              <div id="mood-thermo-bulb" class="mood-thermo-bulb"></div>
+              <span id="mood-thermo-val" class="mood-thermo-val">69</span>
+            </div>
+
+            <div class="char-bars-row char-bars-2x2">
+              <div class="mini-meter" title="ความสุข">
+                <span class="ci" data-comic-icon="happy" data-icon-size="14"></span>
+                <div class="comic-track">
+                  <div id="hud-happy-bar" class="comic-fill fill-happy" style="width: 55%"></div>
+                </div>
+                <span id="hud-happy-val" class="meter-num">55%</span>
+              </div>
+
+              <div class="mini-meter" title="ความอิ่ม">
+                <span class="ci" data-comic-icon="food" data-icon-size="14"></span>
+                <div class="comic-track">
+                  <div id="hud-food-bar" class="comic-fill fill-food" style="width: 75%"></div>
+                </div>
+                <span id="hud-food-val" class="meter-num">75%</span>
+              </div>
+
+              <div class="mini-meter" title="สุขภาพ (0% = น็อกเข้าโรงพยาบาล)">
+                <span class="ci" data-comic-icon="heart" data-icon-size="14"></span>
+                <div class="comic-track">
+                  <div id="hud-health-bar" class="comic-fill fill-health" style="width: 100%"></div>
+                </div>
+                <span id="hud-health-val" class="meter-num">100%</span>
+              </div>
+
+              <div class="mini-meter" title="พลังงาน (0% = วูบหลับกลับหอ)">
+                <span class="ci" data-comic-icon="energy" data-icon-size="14"></span>
+                <div class="comic-track">
+                  <div id="hud-energy-bar" class="comic-fill fill-energy" style="width: 100%"></div>
+                </div>
+                <span id="hud-energy-val" class="meter-num">100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- การ์ดกลาง: แผงนาฬิกาข้อมือ 24 ชม. & ปฏิทิน 7 วัน (พื้นคราฟท์ #e6cfad ขอบดำหนา) -->
+      <div class="hud-watch-cluster">
+        <div class="analog-clock-widget" title="นาฬิกาชีวิตจริง 24 ชม.">
+          <svg class="wrist-watch-svg" viewBox="0 0 84 98" aria-hidden="true">
+            <!-- สายหนังสีน้ำตาลวาดมือ -->
+            <rect x="25" y="2" width="34" height="19" rx="5" fill="#8b5a2b" stroke="#1b1b22" stroke-width="3" />
+            <line x1="31" y1="6" x2="31" y2="14" stroke="#5c3a1a" stroke-width="2" stroke-linecap="round" />
+            <line x1="53" y1="6" x2="53" y2="14" stroke="#5c3a1a" stroke-width="2" stroke-linecap="round" />
+            <rect x="25" y="77" width="34" height="19" rx="5" fill="#8b5a2b" stroke="#1b1b22" stroke-width="3" />
+            <circle cx="42" cy="84" r="2" fill="#1b1b22" />
+            <circle cx="42" cy="90" r="2" fill="#1b1b22" />
+            <!-- เม็ดมะยมด้านขวา -->
+            <rect x="74" y="43" width="7" height="12" rx="2.5" fill="#d99b26" stroke="#1b1b22" stroke-width="2.5" />
+            <!-- ตัวเรือนทองเหลือง & หน้าปัดครีม -->
+            <circle cx="42" cy="49" r="34" fill="#d99b26" stroke="#1b1b22" stroke-width="3.2" />
+            <circle cx="42" cy="49" r="28" fill="#f6eedb" stroke="#1b1b22" stroke-width="2.5" />
+            <!-- แถบวงแหวนช่วงเวลา -->
+            <circle
+              id="hud-clock-ring"
+              class="clock-ring"
+              cx="42"
+              cy="49"
+              r="22.5"
+              stroke-dasharray="141.37"
+              stroke-dashoffset="0"
+            ></circle>
+            <!-- ขีดบอกเวลา 12 ขีด -->
+            <g stroke="#1b1b22" stroke-width="2.2" stroke-linecap="round">
+              <line x1="42" y1="23" x2="42" y2="27" />
+              <line x1="42" y1="71" x2="42" y2="75" />
+              <line x1="16" y1="49" x2="20" y2="49" />
+              <line x1="64" y1="49" x2="68" y2="49" />
+              <line x1="55" y1="26.5" x2="53" y2="29.8" />
+              <line x1="64.5" y1="36" x2="61.2" y2="38" />
+              <line x1="64.5" y1="62" x2="61.2" y2="60" />
+              <line x1="55" y1="71.5" x2="53" y2="68.2" />
+              <line x1="29" y1="71.5" x2="31" y2="68.2" />
+              <line x1="19.5" y1="62" x2="22.8" y2="60" />
+              <line x1="19.5" y1="36" x2="22.8" y2="38" />
+              <line x1="29" y1="26.5" x2="31" y2="29.8" />
+            </g>
+            <!-- เข็มสั้น (ชั่วโมง) -->
+            <line
+              id="hud-clock-hour-hand"
+              class="clock-hour-hand"
+              x1="42"
+              y1="49"
+              x2="42"
+              y2="36"
+              transform="rotate(210 42 49)"
+            ></line>
+            <!-- เข็มยาว (นาที) -->
+            <line
+              id="hud-clock-min-hand"
+              class="clock-min-hand"
+              x1="42"
+              y1="49"
+              x2="42"
+              y2="28"
+              transform="rotate(0 42 49)"
+            ></line>
+            <circle cx="42" cy="49" r="3.6" fill="#1b1b22" stroke="#ffd24c" stroke-width="1.5" />
+          </svg>
+        </div>
+
+        <button
+          id="btn-backpack"
+          class="backpack-btn"
+          type="button"
+          title="กระเป๋าเป้ (เสบียง, ของใช้ &amp; การ์ดแอ็กชัน)"
+        >
+          <span class="ci" data-comic-icon="backpack" data-icon-size="26"></span>
+          <span class="backpack-lbl">กระเป๋า</span>
+          <span id="hud-backpack-badge" class="backpack-badge">0</span>
+        </button>
+
+        <div class="watch-meta">
+          <div class="watch-top-badges">
+            <span id="hud-digital-time" class="digital-clock-badge">07:00 น. • วันจันทร์</span>
+            <span id="hud-time-period" class="time-period-badge"></span>
+          </div>
+          <div class="watch-sub-badges">
+            <span id="hud-week" class="week-badge">สัปดาห์ที่ 1</span>
+            <span id="hud-transport" class="transport-badge"></span>
+            <span id="hud-rent" class="rent-badge">ค่าเช่า: อีก 4 สัปดาห์</span>
+          </div>
+          <div class="watch-btn-row">
+            <button id="btn-end-day" class="btn-comic btn-comic-endweek" type="button" title="กลับหอเข้านอน จบเทิร์นส่งไม้ต่อคนถัดไป">
+              <span class="ci" data-comic-icon="moon" data-icon-size="16"></span>
+              <span>เข้านอน / จบเทิร์น</span>
+            </button>
+            <button id="btn-mute" class="btn-comic btn-comic-square" type="button" title="เปิด/ปิดเสียง">
+              ON
+            </button>
+            <button id="btn-help" class="btn-comic btn-comic-square" type="button" title="คู่มือ & เริ่มใหม่">
+              <span class="ci" data-comic-icon="help" data-icon-size="16"></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- การ์ดขวา: สมุดโน้ตสันห่วง (Active Quests + สลับดู 4 เป้าหมาย) -->
+      <div id="hud-notebook" class="spiral-notebook">
+        <svg class="spiral-svg" viewBox="0 0 24 116" aria-hidden="true">
+          <g fill="none" stroke="#1b1b22" stroke-width="2.5" stroke-linecap="round">
+            <path d="M 3 12 C 12 8, 19 8, 20 13 C 20 18, 11 18, 4 15" fill="#cbd5e1" />
+            <path d="M 3 30 C 12 26, 19 26, 20 31 C 20 36, 11 36, 4 33" fill="#cbd5e1" />
+            <path d="M 3 48 C 12 44, 19 44, 20 49 C 20 54, 11 54, 4 51" fill="#cbd5e1" />
+            <path d="M 3 66 C 12 62, 19 62, 20 67 C 20 72, 11 72, 4 69" fill="#cbd5e1" />
+            <path d="M 3 84 C 12 80, 19 80, 20 85 C 20 90, 11 90, 4 87" fill="#cbd5e1" />
+            <path d="M 3 102 C 12 98, 19 98, 20 103 C 20 108, 11 108, 4 105" fill="#cbd5e1" />
+          </g>
+        </svg>
+
+        <div class="notebook-head">
+          <span id="notebook-mode-title" class="notebook-title-underline">
+            <span class="ci" data-comic-icon="quest" data-icon-size="15"></span>
+            <span>เควสต์ปัจจุบัน</span>
+          </span>
+          <div class="notebook-head-btns">
+            <button id="btn-toggle-notebook" class="nb-mini-btn" type="button" title="สลับดูเควสต์ / 4 เป้าหมาย">
+              ดู 4 เป้าหมาย
+            </button>
+            <button id="btn-goals" class="nb-mini-btn nb-mini-gold" type="button" title="เปิดหน้าต่างสรุป 4 เป้าหมายของคุณ">
+              เป้าหมาย <strong id="hud-goals-pct">15%</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- มุมมอง 1: เควสต์ย่อยปัจจุบัน -->
+        <div id="nb-quest-view" class="nb-quest-view">
+          <div class="nb-quest-top">
+            <span id="nb-quest-icon" class="ci"></span>
+            <div class="nb-quest-info">
+              <div class="nb-quest-title-row">
+                <strong id="nb-quest-title">สายแบกประจำออฟฟิศ</strong>
+                <span id="nb-quest-prog" class="nb-quest-prog">0/3</span>
+              </div>
+              <div id="nb-quest-desc" class="nb-quest-desc">เข้ากะทำงาน 3 ครั้ง</div>
+            </div>
+          </div>
+          <div class="nb-quest-bottom">
+            <div class="nb-track nb-quest-track">
+              <div id="nb-quest-bar" class="nb-fill nb-gold" style="width: 0%"></div>
+            </div>
+            <span id="nb-quest-reward" class="nb-quest-reward"></span>
+          </div>
+        </div>
+
+        <!-- มุมมอง 2: ภาพรวมเป้าหมาย 4 ด้าน (ตาราง 2x2) -->
+        <div id="nb-goals-view" class="notebook-grid-2x2 hidden">
+          <div class="nb-cell">
+            <div class="nb-cell-label">
+              <span><span class="ci" data-comic-icon="cash" data-icon-size="14"></span> เงินเก็บ:</span>
+              <em id="nb-money-txt">฿2.5k / ฿50k</em>
+            </div>
+            <div class="nb-track"><div id="nb-money-bar" class="nb-fill nb-green" style="width: 5%"></div></div>
+          </div>
+
+          <div class="nb-cell">
+            <div class="nb-cell-label">
+              <span><span class="ci" data-comic-icon="briefcase" data-icon-size="14"></span> การงาน:</span>
+              <em id="nb-career-txt">0%</em>
+            </div>
+            <div class="nb-track"><div id="nb-career-bar" class="nb-fill nb-orange" style="width: 0%"></div></div>
+          </div>
+
+          <div class="nb-cell">
+            <div class="nb-cell-label">
+              <span><span class="ci" data-comic-icon="grad_cap" data-icon-size="14"></span> การศึกษา:</span>
+              <em id="nb-edu-txt">0%</em>
+            </div>
+            <div class="nb-track"><div id="nb-edu-bar" class="nb-fill nb-blue" style="width: 0%"></div></div>
+          </div>
+
+          <div class="nb-cell">
+            <div class="nb-cell-label">
+              <span><span class="ci" data-comic-icon="happy" data-icon-size="14"></span> ความสุข:</span>
+              <em id="nb-happy-txt">55%</em>
+            </div>
+            <div class="nb-track"><div id="nb-happy-bar" class="nb-fill nb-pink" style="width: 55%"></div></div>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ตัวเลขลอยเด้ง Floating Feedback Popups -->
+  <div id="floating-popup-layer" class="floating-popup-layer" aria-hidden="true"></div>
+
+  <!-- Toast แจ้งเตือนสั้น ๆ -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Lobby 2 ขั้นตอน: 1) แต่งตัวละคร & สร้าง/เข้าห้อง  2) ห้องรอผู้เล่น (Waiting Room 2-6 คน) -->
+  <div id="modal-lobby" class="modal-backdrop lobby-backdrop">
+    <!-- ขั้นที่ 1: แต่งตัวละคร & สร้างห้อง / เข้าร่วมห้อง -->
+    <div id="lobby-step-create" class="comic-modal lobby-card">
+      <!-- ฝั่งซ้าย: แต่งตัวละคร & เลือกจุดเริ่มต้นชีวิต -->
+      <div class="lobby-left">
+        <div class="lobby-head">
+          <span class="comic-eyebrow">STEP 1 // CHARACTER &amp; ROOM ENTRY</span>
+          <h1 class="lobby-title">แต่งตัวละคร &amp; เลือกสายชีวิต</h1>
+        </div>
+
+        <div class="lobby-name-row">
+          <label class="lobby-label" for="lobby-name-input">ชื่อตัวละคร:</label>
+          <input
+            id="lobby-name-input"
+            class="lobby-name-input"
+            type="text"
+            maxlength="16"
+            value="คุณ"
+            placeholder="พิมพ์ชื่อตัวละคร..."
+          />
+          <button id="btn-lobby-random" class="btn-comic btn-comic-yellow" type="button">
+            <span class="ci" data-comic-icon="dice" data-icon-size="16"></span>
+            <span>สุ่มลุค</span>
+          </button>
+        </div>
+
+        <div class="avatar-controls-grid">
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">ทรงผม / หมวก</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="hairStyle" type="button">&lt;</button>
+              <span id="lobby-val-hairStyle" class="ctrl-val">หัวโล้นทรงถั่ว</span>
+              <button class="avatar-arrow-btn" data-avatar-next="hairStyle" type="button">&gt;</button>
+            </div>
+          </div>
+
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">สีผม</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="hairColor" type="button">&lt;</button>
+              <span id="lobby-val-hairColor" class="ctrl-val">ดำสนิท</span>
+              <button class="avatar-arrow-btn" data-avatar-next="hairColor" type="button">&gt;</button>
+            </div>
+          </div>
+
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">สีผิว</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="skinColor" type="button">&lt;</button>
+              <span id="lobby-val-skinColor" class="ctrl-val">ขาวอมม่วงมาสคอต</span>
+              <button class="avatar-arrow-btn" data-avatar-next="skinColor" type="button">&gt;</button>
+            </div>
+          </div>
+
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">หน้าตา / แว่น</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="faceStyle" type="button">&lt;</button>
+              <span id="lobby-val-faceStyle" class="ctrl-val">ตาโปนฟันเหยิน</span>
+              <button class="avatar-arrow-btn" data-avatar-next="faceStyle" type="button">&gt;</button>
+            </div>
+          </div>
+
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">ชุดเสื้อผ้า</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="outfitStyle" type="button">&lt;</button>
+              <span id="lobby-val-outfitStyle" class="ctrl-val">แจ็กเก็ตน้ำตาล+เสื้อฟ้า</span>
+              <button class="avatar-arrow-btn" data-avatar-next="outfitStyle" type="button">&gt;</button>
+            </div>
+          </div>
+
+          <div class="avatar-ctrl-item">
+            <span class="ctrl-label">สีการ์ด / หมุดเดิน</span>
+            <div class="ctrl-stepper">
+              <button class="avatar-arrow-btn" data-avatar-prev="bgColor" type="button">&lt;</button>
+              <span id="lobby-val-bgColor" class="ctrl-val">ฟ้า</span>
+              <button class="avatar-arrow-btn" data-avatar-next="bgColor" type="button">&gt;</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-section-label">จุดเริ่มต้นชีวิต (Life Background)</div>
+        <div id="lobby-bg-grid" class="bg-options-grid">
+          <button class="bg-option-card selected" data-bg-id="dorm_kid" type="button">
+            <div class="bg-card-top">
+              <span class="ci" data-comic-icon="key" data-icon-size="18"></span>
+              <strong>เด็กหอสู้ชีวิต</strong>
+            </div>
+            <p>฿2,500 • เสบียง 1 กล่อง • พลังงานสมดุล</p>
+          </button>
+
+          <button class="bg-option-card" data-bg-id="fallen_rich" type="button">
+            <div class="bg-card-top">
+              <span class="ci" data-comic-icon="crown" data-icon-size="18"></span>
+              <strong>ลูกคุณหนูตกอับ</strong>
+            </div>
+            <p>฿5,500 • สุข 75% • พลังลดเร็วขึ้น 15%</p>
+          </button>
+
+          <button class="bg-option-card" data-bg-id="nerd_scholar" type="button">
+            <div class="bg-card-top">
+              <span class="ci" data-comic-icon="grad_cap" data-icon-size="18"></span>
+              <strong>เด็กทุนสายเนิร์ด</strong>
+            </div>
+            <p>฿1,200 • เรียนเริ่ม 20% • EXP เรียน +4%/ครั้ง</p>
+          </button>
+
+          <button class="bg-option-card" data-bg-id="lucky_mu" type="button">
+            <div class="bg-card-top">
+              <span class="ci" data-comic-icon="lottery" data-icon-size="18"></span>
+              <strong>สายมูตัวตึง</strong>
+            </div>
+            <p>฿2,000 • ดวง +40% • แถมยาดมสมุนไพร 1 ชิ้น</p>
+          </button>
+        </div>
+      </div>
+
+      <!-- ฝั่งขวา: พรีวิวตัวละคร + สร้างห้อง / เข้าร่วมห้อง (2-6 คน) -->
+      <div class="lobby-right">
+        <div class="lobby-preview-card">
+          <div id="lobby-preview-frame" class="lobby-preview-frame">
+            <div id="lobby-preview-svg" class="lobby-preview-svg"></div>
+          </div>
+          <div class="lobby-preview-meta">
+            <div id="lobby-preview-name" class="lobby-preview-name">คุณ</div>
+            <span id="lobby-preview-bg-pill" class="lobby-preview-bg-pill">เด็กหอสู้ชีวิต</span>
+          </div>
+          <div id="lobby-preview-stats" class="lobby-preview-stats"></div>
+        </div>
+
+        <div class="lobby-setup-box room-entry-box">
+          <div class="setup-group-title" style="justify-content: space-between;">
+            <span style="display:inline-flex; align-items:center; gap:5px;">
+              <span class="ci" data-comic-icon="npc" data-icon-size="15"></span>
+              <span>โหมดเล่นหลายคน (2–6 คน • ไม่จำกัดเวลาคิด)</span>
+            </span>
+            <span id="lobby-mp-status-badge" class="mp-mode-badge">LOCAL TEST</span>
+          </div>
+
+          <button id="btn-create-room" class="btn-comic btn-comic-start-green" type="button">
+            <span class="ci" data-comic-icon="play" data-icon-size="18"></span>
+            <span>สร้างห้องใหม่ (เป็นหัวห้อง)</span>
+          </button>
+
+          <div class="room-join-row">
+            <input
+              id="lobby-room-code-input"
+              class="room-code-input"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="รหัส 4 หลัก"
+              aria-label="กรอกรหัสห้อง 4 หลัก"
+            />
+            <button id="btn-join-room" class="btn-comic btn-comic-cyan" type="button">
+              <span>เข้าร่วมห้อง</span>
+            </button>
+          </div>
+
+          <button id="btn-create-local-room" class="btn-comic btn-comic-yellow" type="button">
+            <span class="ci" data-comic-icon="dice" data-icon-size="16"></span>
+            <span>เทสในเครื่อง (Local Pass &amp; Play 2–6 คน)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ขั้นที่ 2: ห้องรอผู้เล่น (Waiting Room) -->
+    <div id="lobby-step-waiting" class="comic-modal lobby-card waiting-room-card hidden">
+      <div class="waiting-left">
+        <div class="waiting-header">
+          <button id="btn-leave-room" class="btn-comic btn-comic-red btn-sm" type="button">
+            &lt; ออกจากห้อง
+          </button>
+          <div class="waiting-code-box">
+            <span class="waiting-code-label">รหัสห้อง (ROOM CODE)</span>
+            <strong id="waiting-room-code" class="waiting-room-code">0000</strong>
+            <button id="btn-copy-room-code" class="btn-comic btn-comic-yellow btn-sm" type="button">
+              คัดลอกรหัส
+            </button>
+          </div>
+          <div class="waiting-count-wrap">
+            <span id="waiting-mode-pill" class="mp-mode-badge">LOCAL TEST</span>
+            <span id="waiting-player-count" class="waiting-count-pill">1/6 คน</span>
+          </div>
+        </div>
+
+        <div class="waiting-subhead">
+          <span>รายชื่อผู้เล่นในห้อง (เห็นเฉพาะรูปตัวละคร สีประจำตัว และลำดับคิว)</span>
+        </div>
+
+        <div id="waiting-players-grid" class="waiting-players-grid"></div>
+      </div>
+
+      <div class="waiting-right">
+        <div class="lobby-setup-box">
+          <div class="setup-group">
+            <div class="setup-group-title">
+              <span class="ci" data-comic-icon="trophy" data-icon-size="15"></span>
+              <span>กติกาตัดสินผู้ชนะ (หัวห้องเลือก)</span>
+            </div>
+            <div class="setup-pills-row">
+              <button class="setup-pill selected" data-win-mode="classic_4goals" type="button">ครบ 4 ด้านตามเป้า</button>
+              <button class="setup-pill" data-win-mode="sprint_14days" type="button">แข่ง 14 วัน คะแนนสูงสุดชนะ</button>
+            </div>
+          </div>
+
+          <div class="setup-group">
+            <div class="setup-group-title">
+              <span class="ci" data-comic-icon="star_gold" data-icon-size="15"></span>
+              <span>ปรับเป้าหมายชนะทั้ง 4 ด้าน (50% - 100%)</span>
+            </div>
+            <div class="goal-sliders-grid">
+              <label class="goal-slider-item">
+                <div class="goal-slider-head">
+                  <span>เงินเก็บ</span>
+                  <strong id="lobby-goal-val-wealth">80% (฿40k)</strong>
+                </div>
+                <input type="range" min="50" max="100" step="5" value="80" data-goal-slider="wealth" />
+              </label>
+
+              <label class="goal-slider-item">
+                <div class="goal-slider-head">
+                  <span>การงาน</span>
+                  <strong id="lobby-goal-val-career">80%</strong>
+                </div>
+                <input type="range" min="50" max="100" step="5" value="80" data-goal-slider="career" />
+              </label>
+
+              <label class="goal-slider-item">
+                <div class="goal-slider-head">
+                  <span>การศึกษา</span>
+                  <strong id="lobby-goal-val-education">80%</strong>
+                </div>
+                <input type="range" min="50" max="100" step="5" value="80" data-goal-slider="education" />
+              </label>
+
+              <label class="goal-slider-item">
+                <div class="goal-slider-head">
+                  <span>ความสุข</span>
+                  <strong id="lobby-goal-val-happiness">80%</strong>
+                </div>
+                <input type="range" min="50" max="100" step="5" value="80" data-goal-slider="happiness" />
+              </label>
+            </div>
+          </div>
+
+          <div id="waiting-host-tools" class="waiting-host-tools">
+            <button id="btn-add-bot" class="btn-comic btn-comic-cyan btn-sm" type="button">
+              + เพิ่มบอท (สำหรับเทส)
+            </button>
+            <button id="btn-add-local-player" class="btn-comic btn-comic-yellow btn-sm" type="button">
+              + เพิ่มเพื่อนในเครื่อง
+            </button>
+          </div>
+        </div>
+
+        <div class="waiting-start-box">
+          <div id="waiting-start-hint" class="waiting-start-hint">ต้องมีผู้เล่นอย่างน้อย 2 คนจึงจะเริ่มเกมได้</div>
+          <button id="btn-start-match" class="btn-comic btn-comic-start-green" type="button" disabled>
+            <span class="ci" data-comic-icon="play" data-icon-size="18"></span>
+            <span>เริ่มเกมเลย!</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal สรุป 4 เป้าหมายชนะ (ส่วนตัวเท่านั้น ปิดข้อมูลคู่แข่ง) -->
+  <div id="modal-goals" class="modal-backdrop hidden">
+    <div class="comic-modal modal-wide">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="notebook" data-icon-size="22"></span> สรุป 4 เป้าหมายชนะของคุณ</h2>
+        <button class="btn-comic-close" data-close-modal="modal-goals" type="button">X</button>
+      </div>
+      <div id="goals-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal กระเป๋าเป้ (เสบียง, ของใช้ & การ์ดแอ็กชัน) -->
+  <div id="modal-backpack" class="modal-backdrop hidden">
+    <div class="comic-modal modal-wide">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="backpack" data-icon-size="22"></span> กระเป๋าเป้พกพา &amp; การ์ดแอ็กชัน</h2>
+        <button class="btn-comic-close" data-close-modal="modal-backpack" type="button">X</button>
+      </div>
+      <div id="backpack-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal สรุปจบเทิร์นส่วนตัว -->
+  <div id="modal-summary" class="modal-backdrop hidden">
+    <div class="comic-modal modal-wide">
+      <div class="comic-modal-head">
+        <h2 id="summary-title">สรุปจบเทิร์น</h2>
+      </div>
+      <div id="summary-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button id="btn-next-week" class="btn-comic btn-comic-cyan btn-lg" type="button">
+          <span class="ci" data-comic-icon="sun" data-icon-size="20"></span>
+          <span>ตกลง / ส่งไม้ต่อเทิร์นถัดไป!</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal การ์ดอีเวนต์สุ่มต้นสัปดาห์ (Blurred Map Event Card + Deck) -->
+  <div id="modal-event" class="modal-backdrop modal-event-backdrop hidden">
+    <div id="event-body" class="event-stage"></div>
+  </div>
+
+  <!-- Modal จบเกม (ผู้ชนะ) -->
+  <div id="modal-gameover" class="modal-backdrop hidden">
+    <div class="comic-modal modal-wide modal-gameover-card">
+      <div id="gameover-body"></div>
+      <div class="modal-actions-center" style="gap:10px;">
+        <button id="btn-play-again" class="btn-comic btn-comic-yellow btn-lg" type="button">
+          <span class="ci" data-comic-icon="refresh" data-icon-size="20"></span>
+          <span>เล่นซ้ำห้องเดิม</span>
+        </button>
+        <button id="btn-back-lobby" class="btn-comic btn-comic-cyan btn-lg" type="button">
+          <span class="ci" data-comic-icon="dice" data-icon-size="20"></span>
+          <span>กลับล็อบบี้สร้างห้องใหม่</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal สลับเครื่องสำหรับโหมด Local Pass & Play (ซ่อนข้อมูลลับระหว่างเปลี่ยนคิว) -->
+  <div id="modal-turn-handoff" class="modal-backdrop hidden">
+    <div class="comic-modal modal-handoff-card">
+      <span class="comic-eyebrow">PASS THE DEVICE // TURN HANDOFF</span>
+      <div id="handoff-avatar" class="handoff-avatar-frame"></div>
+      <h2 id="handoff-title" class="handoff-title">ถึงคิวของ...</h2>
+      <p id="handoff-desc" class="handoff-desc">ส่งหน้าจอให้เจ้าของเทิร์นคนถัดไป แล้วกดปุ่มเมื่อพร้อม (เพื่อซ่อนข้อมูลส่วนตัวของคนก่อนหน้า)</p>
+      <button id="btn-handoff-ready" class="btn-comic btn-comic-start-green btn-lg" type="button">
+        <span class="ci" data-comic-icon="play" data-icon-size="20"></span>
+        <span>ฉันพร้อมเล่นเทิร์นของฉันแล้ว!</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal วิธีเล่น & รีเซ็ต -->
+  <div id="modal-help" class="modal-backdrop hidden">
+    <div class="comic-modal modal-wide">
+      <div class="comic-modal-head">
+        <h2><span class="ci" data-comic-icon="book_blue" data-icon-size="22"></span> คู่มือวัยรุ่นสร้างตัว (Multiplayer 2–6 คน)</h2>
+        <button class="btn-comic-close" data-close-modal="modal-help" type="button">X</button>
+      </div>
+      <div class="modal-body help-body">
+        <p><strong>1. เป้าหมายชนะ:</strong> ผู้เล่น 2–6 คนแข่งกันดัน 4 เกจ (เงินเก็บสุทธิ, ความสุข, การศึกษา, การงาน) ครบตามเป้าที่หัวห้องตั้งไว้ก่อนเป็นผู้ชนะ!</p>
+        <p><strong>2. โหมดเทสเปิด 24 ชม.:</strong> ทั้ง 7 สถานที่เปิดให้บริการ 24 ชั่วโมงทุกวัน ไม่ล็อกเวลา ไม่หักเงินเข้างานสาย และไม่มีรถติดช่วงเร่งด่วนเพื่อให้เทสระบบได้คล่อง</p>
+        <p><strong>3. ความลับ &amp; ตัวละครบนแผนที่:</strong> แผนที่จะแสดงเฉพาะตัวละครของเจ้าของเทิร์นปัจจุบันเท่านั้น และปิดข้อมูลลับ (เงิน, สุขภาพ, เควสต์) ของผู้เล่นอื่น</p>
+        <p><strong>4. ไม่มีจับเวลาเทิร์น:</strong> เจ้าของเทิร์นเดินและทำกิจกรรมได้อิสระจนกว่าจะกด <strong>เข้านอน / จบเทิร์น</strong> เพื่อส่งไม้ต่อให้ผู้เล่นคนถัดไป</p>
+      </div>
+      <div class="modal-footer modal-footer-between">
+        <button id="btn-reset-game" class="btn-comic btn-comic-red" type="button">
+          <span class="ci" data-comic-icon="trash" data-icon-size="18"></span>
+          <span>ออกห้อง / กลับล็อบบี้</span>
+        </button>
+        <button class="btn-comic btn-comic-cyan" data-close-modal="modal-help" type="button">เข้าใจแล้ว ลุยต่อ!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (เรียงลำดับตาม dependency) -->
+  <script src="./src/data/locations.js?v=15"></script>
+  <script src="./src/data/education.js?v=15"></script>
+  <script src="./src/data/items.js?v=15"></script>
+  <script src="./src/data/jobs.js?v=15"></script>
+  <script src="./src/data/events.js?v=15"></script>
+  <script src="./src/data/quests.js?v=15"></script>
+  <script src="./src/icons.js?v=15"></script>
+  <script src="./src/avatar.js?v=15"></script>
+  <script src="./src/audio.js?v=15"></script>
+  <script src="./src/state.js?v=15"></script>
+  <script src="./src/ai.js?v=15"></script>
+  <script src="./src/multiplayer.js?v=16"></script>
+  <script src="./src/ui.js?v=15"></script>
+  <script src="./src/main.js?v=15"></script>
+</body>
+</html>
