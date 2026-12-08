@@ -623,7 +623,21 @@
       '<rect x="16" y="10" width="16" height="28" rx="3" fill="#334155" stroke="#1b1b22" stroke-width="2.4"/>' +
       '<rect x="18.5" y="13.5" width="11" height="19" rx="1.5" fill="#cbd5e1" stroke="#1b1b22" stroke-width="1.6"/>' +
       '<path d="M20 17 L28 29 M28 17 L20 29" stroke="#dc2626" stroke-width="2.4" stroke-linecap="round"/>' +
-      '<circle cx="24" cy="35" r="1.3" fill="#ffffff"/>'
+      '<circle cx="24" cy="35" r="1.3" fill="#ffffff"/>',
+
+    status_diarrhea:
+      '<circle cx="24" cy="24" r="15" fill="#dcfce7" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<ellipse cx="24" cy="25" rx="9.5" ry="9" fill="#fef08a" stroke="#1b1b22" stroke-width="2.3"/>' +
+      '<path d="M18 23 Q21 27 24 23 Q27 27 30 23" fill="none" stroke="#15803d" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="M18 29 Q24 26 30 29" fill="none" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round"/>',
+
+    status_boba:
+      '<circle cx="24" cy="24" r="15" fill="#ffedd5" stroke="#1b1b22" stroke-width="2.6"/>' +
+      '<line x1="26" y1="9" x2="24" y2="16" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M17 16 H31 L29 35 H19 Z" fill="#fed7aa" stroke="#1b1b22" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '<circle cx="21.5" cy="30" r="1.7" fill="#1b1b22"/>' +
+      '<circle cx="26.5" cy="30" r="1.7" fill="#1b1b22"/>' +
+      '<circle cx="24" cy="26.5" r="1.7" fill="#1b1b22"/>'
   };
 
   function getComicIcon(iconKey, size) {

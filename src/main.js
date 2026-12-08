@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v2.0';
+  var APP_VERSION = 'v2.1';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -1076,6 +1076,9 @@
         LifeGrind.UI.closeModal('modal-lobby');
         LifeGrind.UI.closeModal('modal-summary');
         LifeGrind.UI.closeModal('modal-turn-handoff');
+        if (LifeGrind.MapCamera && typeof LifeGrind.MapCamera.relayout === 'function') {
+          LifeGrind.MapCamera.relayout();
+        }
 
         var active = LifeGrind.State.getActivePlayer(gameState);
         if (!viewerState.lastHumanViewerId) {
@@ -1757,7 +1760,7 @@
         ) {
           LifeGrind.Audio.playError();
           LifeGrind.UI.showToast(
-            'มือถือพัง/เน็ตหมด! กดส่องเงินเก็บเพื่อนไม่ได้ในเทิร์นนี้',
+            'เน็ตลดสปีด / เน็ตหมด! กดส่องเงินเก็บเพื่อนไม่ได้ในเทิร์นนี้',
             'error',
             'status_phone'
           );

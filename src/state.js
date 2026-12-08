@@ -564,12 +564,30 @@
     },
     {
       id: 'no_internet',
-      name: 'มือถือพัง/เน็ตหมด',
-      shortName: 'เน็ตหมด',
+      name: 'เน็ตลดสปีด / เน็ตหมด',
+      shortName: 'เน็ตลดสปีด',
       icon: 'status_phone',
       tone: 'danger',
       effectText: 'ไม่สามารถกดส่องเงินเก็บเพื่อนในเทิร์นนี้ได้',
       cureText: 'ซ่อมเสร็จอัตโนมัติเมื่อจบเทิร์นนี้'
+    },
+    {
+      id: 'diarrhea',
+      name: 'ท้องเสีย',
+      shortName: 'ท้องเสีย',
+      icon: 'status_diarrhea',
+      tone: 'danger',
+      effectText: 'ความหิวลดเร็วขึ้น +50% และทำกิจกรรม/ทำงานเสียพลังงานเพิ่ม',
+      cureText: 'งีบพักที่หอพักป้าสมร, อุ่นข้าวกล่องเสบียง หรือใช้ยาดมสมุนไพร'
+    },
+    {
+      id: 'boba_withdrawal',
+      name: 'ลงแดงชานม',
+      shortName: 'ลงแดงชานม',
+      icon: 'status_boba',
+      tone: 'warn',
+      effectText: 'ขาดน้ำตาลใจจะขาด! ทำงานหรือเรียนเสียความสุขเพิ่ม -6% ต่อครั้ง',
+      cureText: 'ซื้ออาหาร/เครื่องดื่มที่ตลาดโต้รุ่ง, กินหมูกระทะ หรือเที่ยวห้างสรรพสินค้า'
     }
   ];
 
@@ -638,6 +656,20 @@
       isLucky: true,
       icon: 'energy',
       subtitle: 'การ์ดโชคดี! เติมพลังงานเต็ม 100% และเทิร์นนี้เดินทางฟรีไม่เสียพลังงาน'
+    },
+    {
+      id: 'twist_diarrhea',
+      name: 'ท้องเสียเฉียบพลัน',
+      isLucky: false,
+      icon: 'status_diarrhea',
+      subtitle: 'ส้มตำปูปลาร้าพ่นพิษ! ติดสถานะ "ท้องเสีย" ความหิวลดเร็ว & เสียพลังงานเพิ่ม (งีบหอพักหรือใช้ยาดมช่วยได้)'
+    },
+    {
+      id: 'twist_boba_withdrawal',
+      name: 'ลงแดงชานม',
+      isLucky: false,
+      icon: 'status_boba',
+      subtitle: 'ไถฟีดเจอรีวิวชาไข่มุกจนใจสั่น! ทำงาน/เรียนความสุขลดเพิ่ม -6% (แวะซื้อของกินตลาด/ห้าง/หมูกระทะแก้หาย)'
     }
   ];
 
@@ -698,6 +730,13 @@
     } else if (card.id === 'twist_super_fit') {
       actor.energy = 100;
       ce.freeTravelThisTurn = true;
+    } else if (card.id === 'twist_diarrhea') {
+      addStatus(actor, 'diarrhea', changes);
+      actor.food = clamp((actor.food || 60) - 15, 0, 100);
+      actor.energy = clamp((actor.energy || 100) - 10, 5, 100);
+    } else if (card.id === 'twist_boba_withdrawal') {
+      addStatus(actor, 'boba_withdrawal', changes);
+      actor.happiness = clamp((actor.happiness || 55) - 8, 0, 100);
     }
 
     if (
@@ -1589,7 +1628,8 @@
     if (!opts.skipEnergyDrain && energyPerHour > 0) {
       var mult = actor.energyDrainMult || 1.0;
       var extraActEnergy = (actor.cardEffects && Number(actor.cardEffects.extraActivityEnergyThisTurn)) || 0;
-      energyDrain = Math.round(((normalMins + lateNightMins * 2) / 60) * energyPerHour * mult) + extraActEnergy;
+      var diarrheaExtra = hasStatus(actor, 'diarrhea') ? 4 : 0;
+      energyDrain = Math.round(((normalMins + lateNightMins * 2) / 60) * energyPerHour * mult) + extraActEnergy + diarrheaExtra;
       actor.energy = clamp(actor.energy - energyDrain, 0, 100);
     }
 
@@ -1638,8 +1678,11 @@
       }
     }
 
-    // ความหิวลดรายวัน -15, อุ่นเสบียงอัตโนมัติถ้าหิวมาก
-    actor.food = clamp(actor.food - CONSTANTS.DAILY_FOOD_DRAIN, 0, 100);
+    // ความหิวลดรายวัน -15 (ท้องเสียลดเพิ่ม +50%), อุ่นเสบียงอัตโนมัติถ้าหิวมาก
+    var dailyFoodDrain = hasStatus(actor, 'diarrhea')
+      ? Math.round(CONSTANTS.DAILY_FOOD_DRAIN * 1.5)
+      : CONSTANTS.DAILY_FOOD_DRAIN;
+    actor.food = clamp(actor.food - dailyFoodDrain, 0, 100);
     if (actor.food < 30 && actor.foodStock > 0) {
       actor.foodStock -= 1;
       actor.food = clamp(actor.food + 45, 0, 100);
@@ -1990,9 +2033,11 @@
 
       actor.cash += netPay;
       actor.totalEarned += netPay;
-      actor.food = clamp(actor.food - foodCost, 0, 100);
+      var workFoodDrain = hasStatus(actor, 'diarrhea') ? Math.round(foodCost * 1.5) : foodCost;
+      var bobaHappyDrain = hasStatus(actor, 'boba_withdrawal') ? 6 : 0;
+      actor.food = clamp(actor.food - workFoodDrain, 0, 100);
       actor.happiness = clamp(
-        actor.happiness - Math.max(2, Math.round((targetJob.happyCost || 4) * (durMins / 480))),
+        actor.happiness - Math.max(2, Math.round((targetJob.happyCost || 4) * (durMins / 480))) - bobaHappyDrain,
         0,
         100
       );
@@ -2108,8 +2153,12 @@
 
       var studyClock = advanceActorClock(actor, course.durationMinutes || 180, 7);
       actor.cash -= course.costPerSession;
-      actor.food = clamp(actor.food - 6, 0, 100);
+      var studyFoodDrain = hasStatus(actor, 'diarrhea') ? 9 : 6;
+      actor.food = clamp(actor.food - studyFoodDrain, 0, 100);
       actor.health = clamp(actor.health - 2, 0, 100);
+      if (hasStatus(actor, 'boba_withdrawal')) {
+        actor.happiness = clamp(actor.happiness - 6, 0, 100);
+      }
       var eduGain = (course.educationGain + (actor.studyBonus || 0)) * luckyStudyMult;
       if (hasStatus(actor, 'dark_circles')) {
         eduGain = Math.max(1, Math.round(eduGain * 0.60));
@@ -2296,6 +2345,7 @@
         actor.consecutiveWorkShifts = 0;
         actor.ateFoodToday = true;
         removeStatus(actor, 'starving', foodStatusChanges);
+        removeStatus(actor, 'boba_withdrawal', foodStatusChanges);
         actor.health = clamp(actor.health + 6, 0, 100);
         actor.energy = clamp(actor.energy + 5, 0, 100);
       }
@@ -2330,6 +2380,7 @@
       actor.ateFoodToday = true;
       var eatStockChanges = [];
       removeStatus(actor, 'starving', eatStockChanges);
+      removeStatus(actor, 'diarrhea', eatStockChanges);
       var qEatStock = advanceQuest(actor, 'eat_stock');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
@@ -2355,6 +2406,7 @@
       actor.health = clamp(actor.health + healthGain, 0, 100);
       var restChanges = [];
       removeStatus(actor, 'back_pain', restChanges);
+      removeStatus(actor, 'diarrhea', restChanges);
       var qRest = advanceQuest(actor, 'dorm_rest');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
@@ -2396,6 +2448,7 @@
       var mooChanges = [];
       removeStatus(actor, 'starving', mooChanges);
       removeStatus(actor, 'daydreaming', mooChanges);
+      removeStatus(actor, 'boba_withdrawal', mooChanges);
       actor.food = clamp(actor.food + moo.foodGain, 0, 100);
       actor.happiness = clamp(actor.happiness + moo.happyGain, 0, 100);
       actor.health = clamp(actor.health + mooHealthGain, 0, 100);
@@ -2443,6 +2496,7 @@
       actor.health = clamp(actor.health + 5, 0, 100);
       var leisChanges = [];
       removeStatus(actor, 'daydreaming', leisChanges);
+      removeStatus(actor, 'boba_withdrawal', leisChanges);
       var qLeis = advanceQuest(actor, 'leisure');
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
@@ -2639,6 +2693,8 @@
       var inhChanges = [];
       removeStatus(actor, 'back_pain', inhChanges);
       removeStatus(actor, 'daydreaming', inhChanges);
+      removeStatus(actor, 'diarrhea', inhChanges);
+      removeStatus(actor, 'boba_withdrawal', inhChanges);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
@@ -2663,6 +2719,7 @@
       actor.ateFoodToday = true;
       var bpFoodChanges = [];
       removeStatus(actor, 'starving', bpFoodChanges);
+      removeStatus(actor, 'diarrhea', bpFoodChanges);
       if (gameState) syncGameClockFromPlayer(gameState, actor);
       return {
         ok: true,
@@ -3205,7 +3262,9 @@
         actor.health = clamp((actor.health || 0) + 15, 0, 100);
         removeStatus(actor, 'back_pain');
         removeStatus(actor, 'daydreaming');
-        buffSub = actor.name + ' สูดยาดมสูตรลับ ความสุข +20% & สุขภาพ +15% (หายปวดหลัง/เหม่อลอย)!';
+        removeStatus(actor, 'diarrhea');
+        removeStatus(actor, 'boba_withdrawal');
+        buffSub = actor.name + ' สูดยาดมสูตรลับ ความสุข +20% & สุขภาพ +15% (หายปวดหลัง/เหม่อลอย/ท้องเสีย/ลงแดงชานม)!';
       }
 
       return {

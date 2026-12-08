@@ -1,15 +1,16 @@
 (function (global) {
   'use strict';
 
-  // Map Camera: Fit-to-Screen Overview, Touch Pan, Pinch / Double-Tap / Wheel / Button Zoom,
-  // Drag Threshold (prevent accidental clicks) and Auto-Follow that preserves the player's zoom
+  // Map Camera: Fill-Width Initial View (No Empty Sidebars), Touch Pan, Pinch / Double-Tap / Wheel / Button Zoom,
+  // Drag Threshold (>8px prevents accidental clicks) and Smooth Auto-Center preserving player's zoom
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
 
   var MAP_RATIO = 2752 / 1536;
+  var MIN_ZOOM = 1.0;
   var MAX_ZOOM = 2.0;
   var DRAG_THRESHOLD_PX = 8;
-  var BUTTON_ZOOM_STEP = 1.35;
-  var DOUBLE_TAP_ZOOM_STEP = 1.7;
+  var BUTTON_ZOOM_STEP = 1.3;
+  var DOUBLE_TAP_ZOOM = 1.65;
   var DOUBLE_TAP_MS = 320;
   var DOUBLE_TAP_DIST_PX = 32;
 
@@ -18,9 +19,9 @@
   var inited = false;
   var hasCentered = false;
   var userZoomed = false;
-  // lw/lh = base (unscaled) layer size in px = full map image size at "cover" scale
-  var cam = { tx: 0, ty: 0, z: 1, lw: 0, lh: 0, W: 0, H: 0, fit: 1 };
-  var focusPt = { x: 50, y: 56 };
+  // lw/lh = base (1.0x) layer size in px matching cover dimensions so both lw >= W and lh >= H (never leaves dark sidebars)
+  var cam = { tx: 0, ty: 0, z: MIN_ZOOM, lw: 0, lh: 0, W: 0, H: 0, fit: MIN_ZOOM };
+  var focusPt = { x: 50, y: 50 };
   var pointers = {};
   var gesture = null;
   var suppressClick = false;
@@ -28,7 +29,7 @@
   var lastTap = null;
 
   function minZoom() {
-    return cam.fit;
+    return MIN_ZOOM;
   }
 
   function clampZoom(z) {
@@ -42,18 +43,18 @@
     if (!W || !H) return false;
     cam.W = W;
     cam.H = H;
+    // Cover-based 1.0x dimensions: on mobile landscape (W/H > 1.79) lw === W (exact Fill Width) and lh > H
     cam.lw = Math.max(W, H * MAP_RATIO);
     cam.lh = cam.lw / MAP_RATIO;
-    // fitZoom = min(viewportWidth / mapWidth, viewportHeight / mapHeight): whole town visible, never cropped
-    cam.fit = Math.min(W / cam.lw, H / cam.lh, MAX_ZOOM);
+    cam.fit = MIN_ZOOM;
     layer.style.width = cam.lw.toFixed(2) + 'px';
     layer.style.height = cam.lh.toFixed(2) + 'px';
     return true;
   }
 
-  // Boundary clamp: if the scaled map is smaller than the viewport on an axis, center it on that axis
+  // Strict Boundary Clamp: scaled content is always >= viewport on both axes, so no dark empty borders can ever show
   function clampAxis(t, viewSize, contentSize) {
-    if (contentSize <= viewSize + 0.5) return (viewSize - contentSize) / 2;
+    if (contentSize <= viewSize) return (viewSize - contentSize) / 2;
     return Math.min(0, Math.max(viewSize - contentSize, t));
   }
 
@@ -67,7 +68,7 @@
     layer.style.transform =
       'translate3d(' + cam.tx.toFixed(2) + 'px,' + cam.ty.toFixed(2) + 'px,0) scale(' + cam.z.toFixed(4) + ')';
     if (board) {
-      board.setAttribute('data-zoom-fit', cam.z <= cam.fit + 0.001 ? '1' : '0');
+      board.setAttribute('data-zoom-fit', cam.z <= MIN_ZOOM + 0.001 ? '1' : '0');
     }
   }
 
@@ -102,21 +103,14 @@
     clampPan();
     setSmooth(smooth);
     apply();
-    userZoomed = cam.z > cam.fit + 0.001;
+    userZoomed = cam.z > MIN_ZOOM + 0.001;
   }
 
-  // Overview: zoom = fitZoom, map centered horizontally and vertically
+  // Reset / Initial Overview: 1.0x Fill-Width zoom centered on the active character (clamped cleanly inside edges)
   function showOverview(smooth) {
-    if (!ready()) return false;
-    cam.z = cam.fit;
+    cam.z = MIN_ZOOM;
     userZoomed = false;
-    cam.tx = (cam.W - cam.lw * cam.z) / 2;
-    cam.ty = (cam.H - cam.lh * cam.z) / 2;
-    clampPan();
-    setSmooth(smooth);
-    apply();
-    hasCentered = true;
-    return true;
+    return centerOn(focusPt.x, focusPt.y, smooth);
   }
 
   function relayout() {
@@ -131,8 +125,7 @@
     var cyPct = prevH ? ((cam.H / 2 - cam.ty) / (prevH * cam.z)) * 100 : focusPt.y;
     if (!measure()) return;
     if (!userZoomed) {
-      showOverview(false);
-      return;
+      cam.z = MIN_ZOOM;
     }
     centerOn(cxPct, cyPct, false);
   }
@@ -178,7 +171,6 @@
 
   function armClickSuppressRelease() {
     if (suppressTimer) clearTimeout(suppressTimer);
-    // Click fires right after pointerup; clear the guard shortly after
     suppressTimer = setTimeout(function () {
       suppressTimer = null;
       suppressClick = false;
@@ -237,12 +229,12 @@
       cam.ty = my - gesture.ly * cam.z;
       clampPan();
       apply();
-      userZoomed = cam.z > cam.fit + 0.001;
+      userZoomed = cam.z > MIN_ZOOM + 0.001;
       if (e.cancelable) e.preventDefault();
     }
   }
 
-  // Double-tap on an empty map area (not on a building) zooms in at that point; at max zoom it returns to overview
+  // Double-tap on empty map area toggles between zoomed-in (1.65x) and Fill-Width (1.0x)
   function handleTap(e, pt) {
     var onHotspot = e.target && e.target.closest && e.target.closest('.map-hotspot');
     if (onHotspot) {
@@ -256,10 +248,10 @@
       Math.hypot(pt.x - lastTap.x, pt.y - lastTap.y) <= DOUBLE_TAP_DIST_PX
     ) {
       lastTap = null;
-      if (cam.z >= MAX_ZOOM - 0.01) {
+      if (cam.z > MIN_ZOOM + 0.25) {
         showOverview(true);
       } else {
-        zoomAt(pt.x, pt.y, cam.z * DOUBLE_TAP_ZOOM_STEP, true);
+        zoomAt(pt.x, pt.y, DOUBLE_TAP_ZOOM, true);
       }
       suppressClick = true;
       armClickSuppressRelease();
@@ -370,14 +362,14 @@
   }
 
   LifeGrind.MapCamera = {
+    MIN_ZOOM: MIN_ZOOM,
     MAX_ZOOM: MAX_ZOOM,
     DRAG_THRESHOLD_PX: DRAG_THRESHOLD_PX,
     init: init,
-    // Follow a map point (% of full map image). Never changes the zoom chosen by the player.
-    // The very first call shows the fit-to-screen overview instead.
+    // Smoothly pan to keep focus point centered while preserving the player's current zoom level
     focus: function (xPct, yPct, smooth) {
       focusPt.x = Number(xPct) || 50;
-      focusPt.y = Number(yPct) || 56;
+      focusPt.y = Number(yPct) || 50;
       if (!hasCentered) {
         showOverview(false);
         return;
@@ -399,8 +391,8 @@
         tx: cam.tx,
         ty: cam.ty,
         zoom: cam.z,
-        fitZoom: cam.fit,
-        minZoom: cam.fit,
+        fitZoom: MIN_ZOOM,
+        minZoom: MIN_ZOOM,
         maxZoom: MAX_ZOOM,
         userZoomed: userZoomed,
         layerW: cam.lw,

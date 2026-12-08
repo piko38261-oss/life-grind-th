@@ -2928,6 +2928,7 @@
 
   function resetLiveActionFeed() {
     renderedFeedIds = {};
+    lastCameraKey = '';
     renderLiveActionFeed([]);
   }
 
