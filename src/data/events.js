@@ -22,7 +22,7 @@
           label: 'กัดฟันจ่ายไป ฿900 (เพื่อความอยู่รอด)',
           hint: 'เงิน -฿900 • ความสุข -6%',
           effect: function (actor) {
-            actor.cash -= 900;
+            actor.cash = Math.max(0, (actor.cash || 0) - 900);
             actor.happiness = clamp(actor.happiness - 6, 0, 100);
             return 'จ่ายค่าไฟหน่วยละ 9 บาทไป ฿900 แบบน้ำตาซึม (ความสุข -6%)';
           }
@@ -152,7 +152,7 @@
           label: 'พอกันทีงวดนี้ (เจ็บใจโว้ย)',
           hint: 'เงิน -฿400 • ความสุข -7%',
           effect: function (actor) {
-            actor.cash -= 400;
+            actor.cash = Math.max(0, (actor.cash || 0) - 400);
             actor.happiness = clamp(actor.happiness - 7, 0, 100);
             return 'เสียค่าครูให้เจ้ามือหวยไป ฿400 พร้อมความช้ำใจ (ความสุข -7%)';
           }
@@ -221,7 +221,7 @@
           label: 'สมัครโปรเน็ตเสริมแก้ขัด (-฿250)',
           hint: 'เงิน -฿250 • ความสุข -5%',
           effect: function (actor) {
-            actor.cash -= 250;
+            actor.cash = Math.max(0, (actor.cash || 0) - 250);
             actor.happiness = clamp(actor.happiness - 5, 0, 100);
             return 'เสียค่าโปรเสริมไป ฿250 เพื่อให้ชีวิตออนไลน์เดินหน้าต่อได้ (ความสุข -5%)';
           }
@@ -342,7 +342,7 @@
           label: 'ซื้อรองเท้าแตะช้างดาวคู่ใหม่ (-฿180)',
           hint: 'เงิน -฿180 • ใช้เวลา 1 ชม. • ความสุข -4%',
           effect: function (actor) {
-            actor.cash -= 180;
+            actor.cash = Math.max(0, (actor.cash || 0) - 180);
             if (LifeGrind.State && LifeGrind.State.applyEventTimeCost) {
               LifeGrind.State.applyEventTimeCost(actor, 60, 6);
             }

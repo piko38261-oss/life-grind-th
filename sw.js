@@ -1,4 +1,4 @@
-const CACHE_NAME = 'life-grind-th-v2.3';
+const CACHE_NAME = 'life-grind-th-v2.4';
 
 (function () {
   'use strict';
@@ -8,23 +8,23 @@ const CACHE_NAME = 'life-grind-th-v2.3';
     './',
     './index.html',
     './manifest.json',
-    './src/styles.css?v=30',
+    './src/styles.css?v=31',
     './src/data/locations.js?v=19',
     './src/data/education.js?v=15',
     './src/data/items.js?v=23',
     './src/data/jobs.js?v=15',
-    './src/data/events.js?v=15',
+    './src/data/events.js?v=16',
     './src/data/quests.js?v=15',
     './src/icons.js?v=25',
     './src/avatar.js?v=15',
     './src/sound.js?v=18',
     './src/cards.js?v=18',
-    './src/state.js?v=27',
-    './src/ai.js?v=25',
-    './src/multiplayer.js?v=26',
+    './src/state.js?v=28',
+    './src/ai.js?v=26',
+    './src/multiplayer.js?v=27',
     './src/ui.js?v=27',
     './src/mapcamera.js?v=4',
-    './src/main.js?v=31',
+    './src/main.js?v=32',
     './assets/app-icon.png',
     './assets/app-icon.jpg',
     './assets/avatar-player.jpg',

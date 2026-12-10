@@ -265,11 +265,17 @@
         }
       }
 
-      // 5. ทำงานหลัก (สายบ้างานลุยต่อแม้พลังงานเหลือ 32%)
+      // 5. ทำงานหลัก (รองรับทั้งศูนย์จัดหางาน และกะเสิร์ฟร้านหมูกระทะช่วงเย็น 17:00-24:00 น.)
       var workEnergyMin = aiStyle === 'workaholic' ? 32 : 45;
       if (ai.jobId) {
         var jobObj = LifeGrind.DATA.JOBS_MAP[ai.jobId];
         var jStat = State.getLocationStatus('jobcenter', arrMin, curDay);
+        var mooJobStat = State.getLocationStatus('mookata', arrMin, curDay);
+        var canMooServerShift =
+          jobObj &&
+          Array.isArray(jobObj.workLocations) &&
+          jobObj.workLocations.indexOf('mookata') !== -1 &&
+          mooJobStat.open;
         if (
           jobObj.jobType === 'fulltime' &&
           jStat.fulltimeOpen &&
@@ -298,15 +304,16 @@
           }
         } else if (
           jobObj.jobType === 'parttime' &&
-          jStat.parttimeOpen &&
+          (jStat.parttimeOpen || canMooServerShift) &&
           ai.food >= jobObj.foodCost &&
           ai.energy >= (aiStyle === 'workaholic' ? 32 : 40)
         ) {
+          var ptWorkLoc = jStat.parttimeOpen ? 'jobcenter' : 'mookata';
           var ptPay = State.getWorkPay(ai, jobObj);
           if (
             moveAndAct(
               ai,
-              'jobcenter',
+              ptWorkLoc,
               'work',
               null,
               logs,
@@ -463,7 +470,7 @@
         if (waitRes.weeklyNotes && waitRes.weeklyNotes.length) {
           tracker.weeklyNotes = tracker.weeklyNotes.concat(waitRes.weeklyNotes);
         }
-        if (waitRes.passedOut) {
+        if (waitRes.passedOut || waitRes.hitCutoff) {
           tracker.passedOut = true;
           break;
         }
@@ -489,10 +496,14 @@
       }
     }
 
-    var endReport = State.resolveActorDayEnd(ai, {
-      isPassOut: tracker.passedOut,
-      weeklyNotes: tracker.weeklyNotes
-    });
+    var endReport = State.resolveActorDayEnd(
+      ai,
+      {
+        isPassOut: tracker.passedOut,
+        weeklyNotes: tracker.weeklyNotes
+      },
+      gameState
+    );
     if (tracker.route[tracker.route.length - 1] !== ai.location) {
       tracker.route.push(ai.location);
     }

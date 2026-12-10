@@ -666,13 +666,62 @@
           session.isHost = false;
           session.mode = 'firebase';
 
-          return subscribeRoom(code, 'firebase')
-            .then(function () {
-              return persistRoom(room);
-            })
-            .then(function (saved) {
-              return { ok: true, room: saved, session: getSession() };
-            });
+          var subscribeAndApply = function () {
+            if (typeof ctx.api.runTransaction === 'function') {
+              var joinError = null;
+              return ctx.api
+                .runTransaction(roomRef, function (cur) {
+                  if (!cur) {
+                    joinError = 'ไม่พบห้องรหัส #' + code;
+                    return;
+                  }
+                  if (cur.status !== 'waiting') {
+                    joinError = 'ห้อง #' + code + ' เริ่มเกมไปแล้ว';
+                    return;
+                  }
+                  var curList = Array.isArray(cur.lobbyPlayers)
+                    ? cur.lobbyPlayers
+                    : cur.lobbyPlayers
+                    ? Object.values(cur.lobbyPlayers)
+                    : [];
+                  if (curList.length >= MAX_PLAYERS) {
+                    joinError = 'ห้อง #' + code + ' เต็มแล้ว (6/6 คน)';
+                    return;
+                  }
+                  var g = normalizeProfile(
+                    Object.assign({}, playerProfile, { id: guestId }),
+                    curList,
+                    false,
+                    false,
+                    false
+                  );
+                  cur.lobbyPlayers = sanitizeForFirebase(curList.concat([g]));
+                  return cur;
+                })
+                .then(function (txRes) {
+                  if (!txRes || !txRes.committed || !txRes.snapshot || !txRes.snapshot.exists()) {
+                    return { ok: false, error: joinError || 'ไม่สามารถเข้าร่วมห้องได้ กรุณาลองใหม่' };
+                  }
+                  var updatedRoom = txRes.snapshot.val();
+                  session.roomData = cloneJson(updatedRoom);
+                  return subscribeRoom(code, 'firebase').then(function () {
+                    return { ok: true, room: updatedRoom, session: getSession() };
+                  });
+                });
+            }
+            return subscribeRoom(code, 'firebase')
+              .then(function () {
+                return ctx.api.update(roomRef, {
+                  lobbyPlayers: sanitizeForFirebase(room.lobbyPlayers)
+                });
+              })
+              .then(function () {
+                session.roomData = cloneJson(room);
+                return { ok: true, room: room, session: getSession() };
+              });
+          };
+
+          return subscribeAndApply();
         });
       })
       .catch(function (err) {
@@ -858,15 +907,19 @@
       return Promise.resolve(mv);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          lastMoveEvent: mv
-        })
-        .then(function () {
-          return mv;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            lastMoveEvent: mv
+          })
+          .then(function () {
+            return mv;
+          });
+      })
+      .catch(function () {
+        return mv;
+      });
   }
 
   function broadcastCardEvent(cardEventPayload) {
@@ -899,15 +952,19 @@
       return Promise.resolve(ev);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          lastCardEvent: ev
-        })
-        .then(function () {
-          return ev;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            lastCardEvent: ev
+          })
+          .then(function () {
+            return ev;
+          });
+      })
+      .catch(function () {
+        return ev;
+      });
   }
 
   function broadcastRoundEvent(roundEvPayload) {
@@ -942,15 +999,19 @@
       return Promise.resolve(ev);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          lastRoundEvent: ev
-        })
-        .then(function () {
-          return ev;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            lastRoundEvent: ev
+          })
+          .then(function () {
+            return ev;
+          });
+      })
+      .catch(function () {
+        return ev;
+      });
   }
 
   function broadcastLotteryResult(lotPayload) {
@@ -985,15 +1046,19 @@
       return Promise.resolve(ev);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          lastLotteryResult: ev
-        })
-        .then(function () {
-          return ev;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            lastLotteryResult: ev
+          })
+          .then(function () {
+            return ev;
+          });
+      })
+      .catch(function () {
+        return ev;
+      });
   }
 
   function pushActionFeed(entryPayload) {
@@ -1031,15 +1096,19 @@
       return Promise.resolve(entry);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          actionFeed: nextFeed
-        })
-        .then(function () {
-          return entry;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            actionFeed: nextFeed
+          })
+          .then(function () {
+            return entry;
+          });
+      })
+      .catch(function () {
+        return entry;
+      });
   }
 
   function getActionFeed() {
@@ -1072,15 +1141,19 @@
       return Promise.resolve(clockSnap);
     }
 
-    return ensureFirebase().then(function (ctx) {
-      return ctx.api
-        .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
-          currentTime: clockSnap
-        })
-        .then(function () {
-          return clockSnap;
-        });
-    });
+    return ensureFirebase()
+      .then(function (ctx) {
+        return ctx.api
+          .update(ctx.api.ref(ctx.db, 'rooms/' + session.roomCode), {
+            currentTime: clockSnap
+          })
+          .then(function () {
+            return clockSnap;
+          });
+      })
+      .catch(function () {
+        return clockSnap;
+      });
   }
 
   function getRoomTime() {

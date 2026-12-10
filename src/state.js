@@ -1146,13 +1146,53 @@
     return nextActor;
   }
 
+  function numOr(v, fallback) {
+    var n = Number(v);
+    return isNaN(n) || !isFinite(n) ? fallback : n;
+  }
+
+  function sanitizeNumericActorFields(actor) {
+    if (!actor || typeof actor !== 'object') return actor;
+    actor.cash = Math.max(0, Math.round(numOr(actor.cash, 0)));
+    actor.bank = Math.max(0, Math.round(numOr(actor.bank, 0)));
+    actor.rentDebt = Math.max(0, Math.round(numOr(actor.rentDebt, 0)));
+    actor.totalEarned = Math.max(0, Math.round(numOr(actor.totalEarned, 0)));
+    actor.food = clamp(Math.round(numOr(actor.food, 75)), 0, 100);
+    actor.foodStock = Math.max(0, Math.round(numOr(actor.foodStock, 0)));
+    actor.happiness = clamp(Math.round(numOr(actor.happiness, 55)), 0, 100);
+    actor.health = clamp(Math.round(numOr(actor.health, 100)), 0, 100);
+    actor.energy = clamp(Math.round(numOr(actor.energy, 100)), 0, 100);
+    actor.career = clamp(Math.round(numOr(actor.career, 0)), 0, 100);
+    actor.education = clamp(Math.round(numOr(actor.education, 0)), 0, 100);
+    actor.jobExp = clamp(Math.round(numOr(actor.jobExp, 0)), 0, 100);
+    actor.jobPromoCount = Math.max(0, Math.round(numOr(actor.jobPromoCount, 0)));
+    actor.luck = clamp(Math.round(numOr(actor.luck, 0)), 0, 100);
+    actor.herbalInhalers = Math.max(0, Math.round(numOr(actor.herbalInhalers, 0)));
+    actor.cannedCoffee = Math.max(0, Math.round(numOr(actor.cannedCoffee, 0)));
+    actor.consecutiveWorkShifts = Math.max(0, Math.round(numOr(actor.consecutiveWorkShifts, 0)));
+    actor.passedOutCount = Math.max(0, Math.round(numOr(actor.passedOutCount, 0)));
+    actor.turnsTaken = Math.max(0, Math.round(numOr(actor.turnsTaken, 0)));
+    actor.dayOfWeek = clamp(Math.round(numOr(actor.dayOfWeek, 1)), 1, 7);
+    actor.week = Math.max(1, Math.round(numOr(actor.week, 1)));
+    actor.lastSettledWeek = Math.max(0, Math.round(numOr(actor.lastSettledWeek, 0)));
+    actor.currentMinutes = Math.max(0, Math.round(numOr(actor.currentMinutes, CONSTANTS.WAKE_UP_MINUTES)));
+    actor.energyDrainMult = Math.max(0.5, numOr(actor.energyDrainMult, 1.0));
+    actor.studyBonus = Math.max(0, Math.round(numOr(actor.studyBonus, 0)));
+    return actor;
+  }
+
   function hydrateGameState(gs) {
     if (!gs) return null;
     if (!Array.isArray(gs.usedEventIds)) gs.usedEventIds = [];
     if (gs.marketSaleOwnerId === undefined) gs.marketSaleOwnerId = null;
-    if (gs.marketSaleDiscount === undefined) gs.marketSaleDiscount = 0;
-    if (typeof gs.roundCount !== 'number') gs.roundCount = 0;
-    if (typeof gs.foodFestivalDiscount !== 'number') gs.foodFestivalDiscount = 0;
+    if (typeof gs.marketSaleDiscount !== 'number' || isNaN(gs.marketSaleDiscount)) gs.marketSaleDiscount = 0;
+    gs.roundCount = Math.max(0, Math.round(numOr(gs.roundCount, 0)));
+    gs.roundNumber = Math.max(1, Math.round(numOr(gs.roundNumber, 1)));
+    gs.totalDays = Math.max(1, Math.round(numOr(gs.totalDays, 1)));
+    gs.week = Math.max(1, Math.round(numOr(gs.week, 1)));
+    gs.dayOfWeek = clamp(Math.round(numOr(gs.dayOfWeek, 1)), 1, 7);
+    gs.currentMinutes = Math.max(0, Math.round(numOr(gs.currentMinutes, CONSTANTS.WAKE_UP_MINUTES)));
+    if (typeof gs.foodFestivalDiscount !== 'number' || isNaN(gs.foodFestivalDiscount)) gs.foodFestivalDiscount = 0;
     if (gs.lastRoundEvent === undefined) gs.lastRoundEvent = null;
     if (gs.pendingRoundEvent === undefined) gs.pendingRoundEvent = null;
     if (gs.lastLotteryResult === undefined) gs.lastLotteryResult = null;
@@ -1176,9 +1216,10 @@
       if (!Array.isArray(actor.completedQuestIds)) actor.completedQuestIds = actor.completedQuestIds ? Object.values(actor.completedQuestIds) : [];
       if (!actor.courseProgress || typeof actor.courseProgress !== 'object') actor.courseProgress = {};
       ensureCardEffects(actor);
+      sanitizeNumericActorFields(actor);
       if (!actor.activeQuest) assignNewQuest(actor);
     });
-    if (typeof gs.currentPlayerIndex !== 'number' || gs.currentPlayerIndex < 0 || gs.currentPlayerIndex >= gs.players.length) {
+    if (typeof gs.currentPlayerIndex !== 'number' || isNaN(gs.currentPlayerIndex) || gs.currentPlayerIndex < 0 || gs.currentPlayerIndex >= gs.players.length) {
       gs.currentPlayerIndex = 0;
     }
     return gs;
@@ -1540,7 +1581,7 @@
   }
 
   function triggerHospitalBurnout(actor) {
-    actor.cash -= CONSTANTS.HOSPITAL_BILL;
+    actor.cash = Math.max(0, (actor.cash || 0) - CONSTANTS.HOSPITAL_BILL);
     actor.health = CONSTANTS.HOSPITAL_RESET_HEALTH;
     actor.lateWakeNextDay = true;
     actor.consecutiveWorkShifts = 0;
@@ -1657,7 +1698,7 @@
     if (isPassOut) {
       actor.location = 'dorm';
       if (!isCutoff) {
-        actor.cash -= CONSTANTS.PASS_OUT_TAXI_FEE;
+        actor.cash = Math.max(0, (actor.cash || 0) - CONSTANTS.PASS_OUT_TAXI_FEE);
         actor.health = clamp(actor.health - CONSTANTS.PASS_OUT_HEALTH_PENALTY, 0, 100);
       } else {
         actor.health = clamp(actor.health - 10, 0, 100);
@@ -1697,12 +1738,12 @@
     var stayedPastMidnight =
       isCutoff || rawSleepMinutes >= 1440 || rawSleepMinutes < CONSTANTS.WAKE_UP_MINUTES;
 
-    // ตรวจสถานะขอบตาดำ (อดนอนหลัง 00:00 น. / หายเมื่อเข้านอนก่อน 23:00 น.)
+    // ตรวจสถานะขอบตาดำ (อดนอนหลัง 00:00 น. / หายเมื่อเข้านอนพักดี ๆ ก่อน 23:00 น.)
     if (stayedPastMidnight) {
       if (addStatus(actor, 'dark_circles', dayStatusChanges)) {
         notes.push('อดนอนข้ามเที่ยงคืน! ติดสถานะ "ขอบตาดำ (อดนอน)" (เรียนได้ EXP -40%)');
       }
-    } else if (rawSleepMinutes >= CONSTANTS.WAKE_UP_MINUTES && rawSleepMinutes < 1380) {
+    } else if (!isPassOut && !isCutoff && rawSleepMinutes >= CONSTANTS.WAKE_UP_MINUTES && rawSleepMinutes < 1380) {
       if (removeStatus(actor, 'dark_circles', dayStatusChanges)) {
         notes.push('เข้านอนไวก่อน 23:00 น. หายจากสถานะ "ขอบตาดำ (อดนอน)" แล้ว!');
       }
@@ -1796,6 +1837,7 @@
     actor.consecutiveWorkShifts = 0;
     actor.ateFoodToday = false;
     actor.workedToday = false;
+    sanitizeNumericActorFields(actor);
 
     if (gameState) {
       syncGameClockFromActivePlayer(gameState, actor);
@@ -1930,6 +1972,9 @@
     var locStatus = getLocationStatus(actor.location, actor.currentMinutes, actor.dayOfWeek);
 
     if (actionType === 'apply_job') {
+      if (actor.location !== 'jobcenter') {
+        return { ok: false, error: 'ต้องไปที่ศูนย์จัดหางานเพื่อสมัครงาน' };
+      }
       var job = DATA.JOBS_MAP[payload];
       if (!job) return { ok: false, error: 'ไม่พบอาชีพ' };
       if (actor.jobId === job.id) return { ok: false, error: 'คุณทำงานนี้อยู่แล้ว' };
@@ -1980,7 +2025,11 @@
           : targetJob.durationMinutes || 480;
       if (targetJob.jobType === 'parttime') durMins = 240;
 
-      // ตรวจสอบเวลาเปิดทำการตามสถานที่
+      // ตรวจสอบสถานที่ทำงานและเวลาเปิดทำการตามสถานที่จริง
+      var allowedWorkLocs = Array.isArray(targetJob.workLocations) ? targetJob.workLocations : ['jobcenter'];
+      if (allowedWorkLocs.indexOf(actor.location) === -1) {
+        return { ok: false, error: 'งาน "' + targetJob.title + '" ต้องทำที่ศูนย์จัดหางานหรือสถานที่ที่กำหนด' };
+      }
       if (targetJob.jobType === 'fulltime') {
         if (!locStatus.fulltimeOpen) {
           return { ok: false, error: 'ศูนย์จัดหางานปิดทำการ (เปิด 08:00 - 17:00 น.)' };
@@ -2133,6 +2182,9 @@
     }
 
     if (actionType === 'study') {
+      if (actor.location !== 'university') {
+        return { ok: false, error: 'ต้องเดินทางไปมหาวิทยาลัยก่อนถึงจะเข้าเรียนได้' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: locStatus.detail };
       }
@@ -2216,6 +2268,9 @@
     }
 
     if (actionType === 'buy_item') {
+      if (actor.location !== 'mall') {
+        return { ok: false, error: 'สินค้ากลุ่มนี้วางขายที่ห้างสรรพสินค้า' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: 'ห้างสรรพสินค้าปิดทำการ (เปิด 10:00 - 22:00 น.)' };
       }
@@ -2320,6 +2375,9 @@
     }
 
     if (actionType === 'buy_food') {
+      if (actor.location !== 'market') {
+        return { ok: false, error: 'อาหารและข้าวกล่องวางขายที่ตลาดโต้รุ่ง' };
+      }
       var foodAct = DATA.FOOD_ACTIONS.find(function (f) {
         return f.id === payload;
       });
@@ -2429,6 +2487,9 @@
     }
 
     if (actionType === 'mookata') {
+      if (actor.location !== 'mookata') {
+        return { ok: false, error: 'ต้องไปที่ร้านหมูกระทะเพื่อเปิดเตากิน' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: 'ร้านหมูกระทะปิดทำการ (เปิด 17:00 - 24:00 น.)' };
       }
@@ -2478,6 +2539,9 @@
     }
 
     if (actionType === 'leisure') {
+      if (actor.location !== 'mall') {
+        return { ok: false, error: 'ต้องไปที่ห้างสรรพสินค้าเพื่อทำกิจกรรมนี้' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: 'ห้างสรรพสินค้าปิดทำการ (เปิด 10:00 - 22:00 น.)' };
       }
@@ -2824,6 +2888,9 @@
     }
 
     if (actionType === 'buy_consumable') {
+      if (actor.location !== 'market' && actor.location !== 'mall') {
+        return { ok: false, error: 'ต้องไปที่ตลาดโต้รุ่งหรือห้างสรรพสินค้าเพื่อซื้อของใช้พกพา' };
+      }
       if (!locStatus.open) {
         return {
           ok: false,
@@ -2932,6 +2999,9 @@
     }
 
     if (actionType === 'buy_pet') {
+      if (actor.location !== 'mall') {
+        return { ok: false, error: 'โซนสัตว์เลี้ยงอยู่ที่ห้างสรรพสินค้า' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: 'ห้างสรรพสินค้าปิดทำการ (เปิด 10:00 - 22:00 น.)' };
       }
@@ -2964,6 +3034,9 @@
     }
 
     if (actionType === 'buy_pet_food') {
+      if (actor.location !== 'mall') {
+        return { ok: false, error: 'อาหารสัตว์เลี้ยงวางขายที่ห้างสรรพสินค้า' };
+      }
       if (!locStatus.open) {
         return { ok: false, error: 'ห้างสรรพสินค้าปิดทำการ (เปิด 10:00 - 22:00 น.)' };
       }
@@ -3078,9 +3151,14 @@
     var tgtCe = ensureCardEffects(targetActor);
 
     if (cardId === 'atk_phapa') {
-      targetActor.cash = (targetActor.cash || 0) - 500;
+      var phapaPaid = Math.min(500, Math.max(0, Math.round(targetActor.cash || 0)));
+      targetActor.cash = Math.max(0, Math.round((targetActor.cash || 0) - phapaPaid));
       return {
-        detailText: targetActor.name + ' โดนบังคับทำบุญซองผ้าป่า -฿500 ทันที!',
+        detailText:
+          targetActor.name +
+          ' โดนบังคับทำบุญซองผ้าป่า -฿' +
+          phapaPaid.toLocaleString('en-US') +
+          ' ทันที!',
         spyTargetId: null
       };
     }
@@ -3092,11 +3170,16 @@
       };
     }
     if (cardId === 'atk_mookata_party') {
-      targetActor.cash = (targetActor.cash || 0) - 300;
+      var mooPartyPaid = Math.min(300, Math.max(0, Math.round(targetActor.cash || 0)));
+      targetActor.cash = Math.max(0, Math.round((targetActor.cash || 0) - mooPartyPaid));
       targetActor.happiness = clamp((targetActor.happiness || 55) + 10, 0, 100);
       tgtCe.nextTurnEnergyPenalty = (tgtCe.nextTurnEnergyPenalty || 0) + 15;
       return {
-        detailText: targetActor.name + ' โดนชวนตี้หมูกระทะดึก -฿300, พลังเริ่มเทิร์นหน้า -15% (สุข +10%)',
+        detailText:
+          targetActor.name +
+          ' โดนชวนตี้หมูกระทะดึก -฿' +
+          mooPartyPaid.toLocaleString('en-US') +
+          ', พลังเริ่มเทิร์นหน้า -15% (สุข +10%)',
         spyTargetId: null
       };
     }
@@ -3244,6 +3327,7 @@
       actor.cards.splice(cardIndex, 1);
       var ceBuff = ensureCardEffects(actor);
       var buffSub = '';
+      var buffStatusChanges = [];
       if (card.id === 'buff_coffee_lipo') {
         actor.energy = clamp((actor.energy || 0) + 35, 0, 100);
         buffSub = actor.name + ' ฟื้นพลังงานทันที +35%! (เป็น ' + actor.energy + '%)';
@@ -3260,10 +3344,10 @@
       } else if (card.id === 'buff_secret_inhaler') {
         actor.happiness = clamp((actor.happiness || 0) + 20, 0, 100);
         actor.health = clamp((actor.health || 0) + 15, 0, 100);
-        removeStatus(actor, 'back_pain');
-        removeStatus(actor, 'daydreaming');
-        removeStatus(actor, 'diarrhea');
-        removeStatus(actor, 'boba_withdrawal');
+        removeStatus(actor, 'back_pain', buffStatusChanges);
+        removeStatus(actor, 'daydreaming', buffStatusChanges);
+        removeStatus(actor, 'diarrhea', buffStatusChanges);
+        removeStatus(actor, 'boba_withdrawal', buffStatusChanges);
         buffSub = actor.name + ' สูดยาดมสูตรลับ ความสุข +20% & สุขภาพ +15% (หายปวดหลัง/เหม่อลอย/ท้องเสีย/ลงแดงชานม)!';
       }
 
@@ -3272,6 +3356,7 @@
         outcome: 'buff',
         sound: card.id === 'buff_surprise_bonus' ? 'cash' : 'success',
         spyTargetId: null,
+        statusChanges: buffStatusChanges,
         cardEvent: {
           cardId: card.id,
           cardName: card.name,

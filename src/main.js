@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v2.3';
+  var APP_VERSION = 'v2.4';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -404,13 +404,17 @@
       return;
     }
 
+    var unlockSettled = false;
     var unlockAfterSync = function () {
+      if (unlockSettled) return;
+      unlockSettled = true;
       viewerState.turnTransitioning = false;
       syncAndRender();
     };
 
     if (hasRoom && mode === 'firebase' && syncPromise && typeof syncPromise.then === 'function') {
       syncPromise.then(unlockAfterSync, unlockAfterSync);
+      setTimeout(unlockAfterSync, 1500);
     } else {
       viewerState.turnTransitioning = false;
     }
@@ -627,10 +631,25 @@
     gameState.pendingEvent = null;
     LifeGrind.UI.closeModal('modal-event');
     LifeGrind.Audio.playClick();
-    syncAndRender();
-    pushGameStateToRoom();
     LifeGrind.UI.showToast(resultText, 'normal', ev.icon);
 
+    if (
+      active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES ||
+      active.energy <= 0
+    ) {
+      syncAndRender();
+      handleEndDay(
+        true,
+        true,
+        [],
+        false,
+        active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+      );
+      return;
+    }
+
+    syncAndRender();
+    pushGameStateToRoom();
     checkAndShowGameOver();
   }
 
@@ -845,8 +864,15 @@
           return;
         }
 
+        var moveHitCutoff = Boolean(
+          res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+        );
+        var movePassedOut = Boolean(res.passedOut || moveHitCutoff || active.energy <= 0);
+
         syncAndRender();
-        pushGameStateToRoom();
+        if (!movePassedOut) {
+          pushGameStateToRoom();
+        }
 
         if (LifeGrind.UI.spawnStatDiffPopups) {
           LifeGrind.UI.spawnStatDiffPopups(beforeSnap, captureActorSnapshot(active), [], 'player');
@@ -855,11 +881,6 @@
         var toastIcon = LifeGrind.State.hasItem(active, 'motorcycle') ? 'motorcycle' : 'walk';
         LifeGrind.UI.showToast(res.message, 'normal', toastIcon);
         emitActionFeed(active, toastIcon, active.name + ' เดินไปที่ ' + locInfo.name);
-
-        var moveHitCutoff = Boolean(
-          res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
-        );
-        var movePassedOut = Boolean(res.passedOut || moveHitCutoff || active.energy <= 0);
 
         if (active.energy <= 20 && !movePassedOut) {
           LifeGrind.UI.showToast(
@@ -957,9 +978,16 @@
     } else {
       playOutcomeSound(res.sound);
     }
+    var actHitCutoff = Boolean(
+      res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+    );
+    var actPassedOut = Boolean(res.passedOut || actHitCutoff || active.energy <= 0);
+
     LifeGrind.UI.setNpcSpeech(curLocId, 'success', res.message);
     syncAndRender();
-    pushGameStateToRoom();
+    if (!res.hospitalized && !actPassedOut) {
+      pushGameStateToRoom();
+    }
     var actFeedSpec = buildActionFeedSpec(active, actionType, payload, res);
     emitActionFeed(active, actFeedSpec.icon, actFeedSpec.text);
     if (res.statusChanges) emitStatusChangeFeeds(active, res.statusChanges);
@@ -1011,11 +1039,6 @@
         q.icon || 'quest'
       );
     }
-
-    var actHitCutoff = Boolean(
-      res.hitCutoff || active.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
-    );
-    var actPassedOut = Boolean(res.passedOut || actHitCutoff || active.energy <= 0);
 
     if (res.hospitalized || actPassedOut) {
       handleEndDay(
@@ -1176,6 +1199,9 @@
 
     if (res.cardEvent && res.cardEvent.title) {
       emitActionFeed(active, res.cardEvent.icon || 'card', res.cardEvent.title);
+    }
+    if (res.statusChanges && res.statusChanges.length) {
+      emitStatusChangeFeeds(active, res.statusChanges);
     }
 
     if (LifeGrind.UI.spawnStatDiffPopups) {
@@ -1615,9 +1641,10 @@
     var lottoBuyBtn = document.getElementById('btn-lottery-buy-confirm');
     if (lottoBuyBtn) {
       lottoBuyBtn.addEventListener('click', function () {
-        if (!ensureMyTurn(false)) return;
+        if (lottoBuyBtn.disabled || !ensureMyTurn(false)) return;
         var activeLotto = LifeGrind.State.getActivePlayer(gameState);
         if (!activeLotto) return;
+        lottoBuyBtn.disabled = true;
         var inputEl = document.getElementById('lottery-number-input');
         var pickedRaw = inputEl ? inputEl.value : '';
         var beforeLotto = captureActorSnapshot(activeLotto);
@@ -1628,6 +1655,7 @@
           gameState
         );
         if (!lottoRes.ok) {
+          lottoBuyBtn.disabled = false;
           LifeGrind.Audio.playError();
           LifeGrind.UI.showToast(lottoRes.error, 'error');
           if (
@@ -1657,14 +1685,18 @@
         if (LifeGrind.UI.spawnStatDiffPopups) {
           LifeGrind.UI.spawnStatDiffPopups(beforeLotto, captureActorSnapshot(activeLotto), [], 'modal');
         }
-        syncAndRender();
-        pushGameStateToRoom();
-
         var hitCut = Boolean(
           lottoRes.hitCutoff ||
             activeLotto.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
         );
-        if (hitCut || lottoRes.passedOut || activeLotto.energy <= 0) {
+        var lottoPassedOut = Boolean(hitCut || lottoRes.passedOut || activeLotto.energy <= 0);
+        syncAndRender();
+        if (!lottoPassedOut) {
+          pushGameStateToRoom();
+        }
+
+        if (lottoPassedOut) {
+          lottoBuyBtn.disabled = false;
           LifeGrind.UI.closeModal('modal-lottery-picker');
           handleEndDay(true, Boolean(lottoRes.passedOut || hitCut), lottoRes.weeklyNotes, false, hitCut);
           return;
@@ -1674,12 +1706,14 @@
           (activeLotto.lotteryTickets || []).length >=
           (LifeGrind.State.CONSTANTS.LOTTERY_MAX_TICKETS_PER_DRAW || 3)
         ) {
+          lottoBuyBtn.disabled = false;
           LifeGrind.UI.closeModal('modal-lottery-picker');
         } else {
           if (inputEl && LifeGrind.State.randomLotteryNumber) {
             inputEl.value = LifeGrind.State.randomLotteryNumber();
           }
           LifeGrind.UI.renderLotteryPickerModal(gameState, activeLotto);
+          lottoBuyBtn.disabled = false;
         }
         checkAndShowGameOver();
       });
@@ -1735,7 +1769,7 @@
     var cardsBtn = document.getElementById('btn-cards');
     if (cardsBtn) {
       cardsBtn.addEventListener('click', function () {
-        if (!gameState || !gameState.started || gameState.gameOver || viewerState.awaitingHandoff) return;
+        if (!gameState || !gameState.started || gameState.gameOver || viewerState.awaitingHandoff || viewerState.turnTransitioning) return;
         var ctx = getViewerContext();
         if (ctx.pendingLifeTwist) {
           ensureMyTurn(false);
@@ -1743,7 +1777,11 @@
         }
         LifeGrind.Audio.playClick();
         var vp = LifeGrind.State.getPlayerById(gameState, ctx.viewerPlayerId);
-        LifeGrind.UI.renderCardsModal(gameState, vp, ctx.isMyTurn && !viewerState.awaitingHandoff);
+        LifeGrind.UI.renderCardsModal(
+          gameState,
+          vp,
+          ctx.isMyTurn && !viewerState.awaitingHandoff && !viewerState.turnTransitioning && !ctx.pendingLifeTwist
+        );
       });
     }
 
@@ -1920,12 +1958,14 @@
 
       var bpActionBtn = e.target.closest('[data-backpack-action]');
       if (bpActionBtn && !bpActionBtn.disabled && ensureMyTurn(false)) {
+        bpActionBtn.disabled = true;
         var activeBp = LifeGrind.State.getActivePlayer(gameState);
         var bpAction = bpActionBtn.getAttribute('data-backpack-action');
         var bpPayload = bpActionBtn.getAttribute('data-payload');
         var bpBefore = captureActorSnapshot(activeBp);
         var bpRes = LifeGrind.State.performAction(activeBp, bpAction, bpPayload, gameState);
         if (!bpRes.ok) {
+          bpActionBtn.disabled = false;
           LifeGrind.Audio.playError();
           LifeGrind.UI.showToast(bpRes.error, 'error');
           if (
@@ -1944,10 +1984,16 @@
           }
           return;
         }
+        var bpHitCutoff = Boolean(
+          bpRes.hitCutoff || activeBp.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
+        );
+        var bpPassedOut = Boolean(bpHitCutoff || bpRes.passedOut || activeBp.energy <= 0);
         playOutcomeSound(bpRes.sound);
         syncAndRender();
-        LifeGrind.UI.renderBackpackModal(gameState, activeBp);
-        pushGameStateToRoom();
+        if (!bpPassedOut) {
+          LifeGrind.UI.renderBackpackModal(gameState, activeBp);
+          pushGameStateToRoom();
+        }
         var bpFeedSpec = buildActionFeedSpec(activeBp, bpAction, bpPayload, bpRes);
         emitActionFeed(activeBp, bpFeedSpec.icon, bpFeedSpec.text);
         if (bpRes.statusChanges) emitStatusChangeFeeds(activeBp, bpRes.statusChanges);
@@ -1955,10 +2001,7 @@
         if (LifeGrind.UI.spawnStatDiffPopups) {
           LifeGrind.UI.spawnStatDiffPopups(bpBefore, captureActorSnapshot(activeBp), [], 'hud');
         }
-        var bpHitCutoff = Boolean(
-          bpRes.hitCutoff || activeBp.currentMinutes >= LifeGrind.State.CONSTANTS.TURN_CUTOFF_MINUTES
-        );
-        if (bpHitCutoff || bpRes.passedOut || activeBp.energy <= 0) {
+        if (bpPassedOut) {
           handleEndDay(true, Boolean(bpRes.passedOut || bpHitCutoff), bpRes.weeklyNotes, false, bpHitCutoff);
           return;
         }
@@ -1985,6 +2028,7 @@
           LifeGrind.Audio.playClick();
           LifeGrind.UI.renderTargetPickerModal(gameState, cardIdx, cardObj);
         } else {
+          playCardBtn.disabled = true;
           executePlayCard(cardIdx, null);
         }
         return;
@@ -1992,6 +2036,8 @@
 
       var pickTargetBtn = e.target.closest('[data-pick-target-id]');
       if (pickTargetBtn && !pickTargetBtn.disabled) {
+        if (!ensureMyTurn(false)) return;
+        pickTargetBtn.disabled = true;
         var tgtIdx = parseInt(pickTargetBtn.getAttribute('data-target-card-idx'), 10);
         var tgtPlayerId = pickTargetBtn.getAttribute('data-pick-target-id');
         executePlayCard(tgtIdx, tgtPlayerId);
@@ -2014,7 +2060,8 @@
       }
 
       var eventBtn = e.target.closest('[data-event-choice]');
-      if (eventBtn) {
+      if (eventBtn && !eventBtn.disabled) {
+        eventBtn.disabled = true;
         var idx = Number(eventBtn.getAttribute('data-event-choice'));
         handleEventChoice(idx);
         return;
