@@ -38,15 +38,19 @@
 
   function ensureContext() {
     if (muted) return null;
-    if (!ctx) {
-      var AudioCtx = global.AudioContext || global.webkitAudioContext;
-      if (!AudioCtx) return null;
-      ctx = new AudioCtx();
+    try {
+      if (!ctx) {
+        var AudioCtx = global.AudioContext || global.webkitAudioContext;
+        if (!AudioCtx) return null;
+        ctx = new AudioCtx();
+      }
+      if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(function () {});
+      }
+      return ctx;
+    } catch (e) {
+      return null;
     }
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      ctx.resume().catch(function () {});
-    }
-    return ctx;
   }
 
   function playSilentUnlockBuffer(audio) {

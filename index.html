@@ -15,7 +15,9 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./assets/icon-512.png" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./assets/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="./assets/icon-512.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -792,7 +794,7 @@
       </div>
 
       <div class="lobby-version-bar">
-        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v2.2</span>
+        <span id="lobby-app-version" class="lobby-version-badge" title="เวอร์ชันล่าสุดของเกม">v2.3</span>
       </div>
     </div>
   </div>
@@ -1036,6 +1038,68 @@
   <!-- Comic Lottery Result Announcement Overlay (5 Seconds, All Devices) -->
   <div id="lottery-result-overlay" class="lottery-result-overlay hidden" role="dialog" aria-modal="false" aria-live="assertive"></div>
 
+  <!-- หน้าจอฉุกเฉินเมื่อเกมโหลดไม่ขึ้นภายใน 6 วินาที (ทำงานอิสระแม้ CSS/JS หลักค้าง) -->
+  <div
+    id="boot-recovery-overlay"
+    role="alertdialog"
+    aria-modal="true"
+    style="display:none;position:fixed;inset:0;z-index:2147483647;background:rgba(28,41,56,0.96);align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;"
+  >
+    <div style="max-width:360px;width:100%;background:#f6eedb;color:#1b1b22;border:4px solid #1b1b22;border-radius:18px;box-shadow:6px 6px 0 #1b1b22;padding:20px;text-align:center;">
+      <h2 style="margin:0 0 8px;font-size:18px;font-weight:800;">โหลดหน้าเกมนานผิดปกติ</h2>
+      <p style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#334155;">
+        อาจมีแคชเวอร์ชันเก่าค้างอยู่ในเครื่อง หรืออินเทอร์เน็ตสะดุดชั่วคราว
+      </p>
+      <button
+        id="btn-boot-recover"
+        type="button"
+        style="width:100%;padding:11px 16px;border:3px solid #1b1b22;border-radius:12px;background:#ffd24c;color:#1b1b22;font-size:15px;font-weight:900;box-shadow:3px 3px 0 #1b1b22;cursor:pointer;"
+      >
+        แตะเพื่อล้างแคชและเปิดใหม่
+      </button>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var timerId = setTimeout(function () {
+        if (window.__lifeGrindBooted) return;
+        var el = document.getElementById('boot-recovery-overlay');
+        if (el) el.style.display = 'flex';
+      }, 6000);
+      var btn = document.getElementById('btn-boot-recover');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          try { clearTimeout(timerId); } catch (e) {}
+          btn.disabled = true;
+          btn.textContent = 'กำลังล้างแคชและเปิดใหม่...';
+          var done = function () {
+            window.location.replace('./index.html?recover=' + Date.now());
+          };
+          try {
+            var tasks = [];
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister(); }));
+                }).catch(function () {})
+              );
+            }
+            if (window.caches && caches.keys) {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+                }).catch(function () {})
+              );
+            }
+            Promise.all(tasks).then(done, done);
+          } catch (err) {
+            done();
+          }
+        });
+      }
+    })();
+  </script>
+
   <!-- Scripts (เรียงลำดับตาม dependency) -->
   <script src="./src/data/locations.js?v=19"></script>
   <script src="./src/data/education.js?v=15"></script>
@@ -1045,13 +1109,13 @@
   <script src="./src/data/quests.js?v=15"></script>
   <script src="./src/icons.js?v=25"></script>
   <script src="./src/avatar.js?v=15"></script>
-  <script src="./src/sound.js?v=17"></script>
+  <script src="./src/sound.js?v=18"></script>
   <script src="./src/cards.js?v=18"></script>
   <script src="./src/state.js?v=27"></script>
   <script src="./src/ai.js?v=25"></script>
-  <script src="./src/multiplayer.js?v=25"></script>
+  <script src="./src/multiplayer.js?v=26"></script>
   <script src="./src/ui.js?v=27"></script>
   <script src="./src/mapcamera.js?v=4"></script>
-  <script src="./src/main.js?v=30"></script>
+  <script src="./src/main.js?v=31"></script>
 </body>
 </html>

@@ -172,18 +172,22 @@
     if (fbDb && fbApi) {
       return Promise.resolve({ db: fbDb, api: fbApi });
     }
-    var dynamicImport = new Function('u', 'return import(u)');
-    return Promise.all([dynamicImport(FIREBASE_APP_CDN), dynamicImport(FIREBASE_DB_CDN)]).then(function (mods) {
-      var appMod = mods[0];
-      var dbMod = mods[1];
-      fbApi = dbMod;
-      fbApp =
-        appMod.getApps && appMod.getApps().length
-          ? appMod.getApps()[0]
-          : appMod.initializeApp(firebaseConfig);
-      fbDb = dbMod.getDatabase(fbApp, firebaseConfig.databaseURL);
-      return { db: fbDb, api: fbApi };
-    });
+    try {
+      var dynamicImport = new Function('u', 'return import(u)');
+      return Promise.all([dynamicImport(FIREBASE_APP_CDN), dynamicImport(FIREBASE_DB_CDN)]).then(function (mods) {
+        var appMod = mods[0];
+        var dbMod = mods[1];
+        fbApi = dbMod;
+        fbApp =
+          appMod.getApps && appMod.getApps().length
+            ? appMod.getApps()[0]
+            : appMod.initializeApp(firebaseConfig);
+        fbDb = dbMod.getDatabase(fbApp, firebaseConfig.databaseURL);
+        return { db: fbDb, api: fbApi };
+      });
+    } catch (err) {
+      return Promise.reject(err);
+    }
   }
 
   function ensureLocalChannel() {
@@ -1120,6 +1124,34 @@
     });
   }
 
+  function reconnectIfNeeded() {
+    if (!session.roomCode) return Promise.resolve(false);
+    if (session.mode === 'local') {
+      ensureLocalChannel();
+      var latest = readLocalRoom(session.roomCode);
+      if (latest) {
+        handleIncomingRoom(latest);
+      }
+      return Promise.resolve(true);
+    }
+    return ensureFirebase()
+      .then(function (ctx) {
+        if (ctx && ctx.api && typeof ctx.api.goOnline === 'function') {
+          try {
+            ctx.api.goOnline(ctx.db);
+          } catch (e) {
+            // Ignore goOnline failures
+          }
+        }
+        return subscribeRoom(session.roomCode, 'firebase').then(function () {
+          return true;
+        });
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
   function leaveRoom() {
     teardownSubscription();
     lastSeenMoveSeq = 0;
@@ -1193,6 +1225,7 @@
     syncRoomTime: syncRoomTime,
     getRoomTime: getRoomTime,
     syncGameState: syncGameState,
+    reconnectIfNeeded: reconnectIfNeeded,
     leaveRoom: leaveRoom,
     subscribe: subscribe
   };

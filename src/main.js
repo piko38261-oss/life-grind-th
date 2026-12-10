@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v2.2';
+  var APP_VERSION = 'v2.3';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;
@@ -2089,58 +2089,116 @@
   }
 
   function registerServiceWorker() {
-    if (
-      typeof navigator !== 'undefined' &&
-      'serviceWorker' in navigator &&
-      global.location &&
-      (global.location.protocol === 'https:' || global.location.protocol === 'http:')
-    ) {
-      var swContainer = navigator.serviceWorker;
-      var hadController = Boolean(swContainer.controller);
-      var swReloaded = false;
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        'serviceWorker' in navigator &&
+        global.location &&
+        (global.location.protocol === 'https:' || global.location.protocol === 'http:')
+      ) {
+        var swContainer = navigator.serviceWorker;
+        var hadController = Boolean(swContainer.controller);
+        var refreshing = false;
 
-      if (typeof swContainer.addEventListener === 'function') {
-        swContainer.addEventListener('controllerchange', function () {
-          if (!hadController) {
-            hadController = true;
-            return;
-          }
-          if (swReloaded) return;
-          swReloaded = true;
-          if (global.location && typeof global.location.reload === 'function') {
-            global.location.reload();
-          }
-        });
+        if (typeof swContainer.addEventListener === 'function') {
+          swContainer.addEventListener('controllerchange', function () {
+            if (!hadController) {
+              hadController = true;
+              return;
+            }
+            if (refreshing) return;
+            refreshing = true;
+            if (global.location && typeof global.location.reload === 'function') {
+              global.location.reload();
+            }
+          });
+        }
+
+        swContainer
+          .register('./sw.js', { scope: './', updateViaCache: 'none' })
+          .then(function (reg) {
+            if (reg && typeof reg.update === 'function') {
+              reg.update().catch(function () {
+                // Ignore background update check errors when offline
+              });
+            }
+          })
+          .catch(function () {
+            // Ignore registration errors in restricted or offline preview contexts
+          });
       }
+    } catch (e) {
+      // Never block app boot if SW API is restricted
+    }
+  }
 
-      swContainer
-        .register('./sw.js', { scope: './', updateViaCache: 'none' })
-        .then(function (reg) {
-          if (reg && typeof reg.update === 'function') {
-            reg.update().catch(function () {
-              // Ignore background update check errors when offline
-            });
-          }
-        })
-        .catch(function () {
-          // Ignore registration errors in restricted or offline preview contexts
-        });
+  function recoverOnAppResume() {
+    try {
+      if (LifeGrind.MapCamera && typeof LifeGrind.MapCamera.relayout === 'function') {
+        LifeGrind.MapCamera.relayout();
+      }
+    } catch (e) {
+      // Ignore layout errors
+    }
+    try {
+      if (LifeGrind.Multiplayer && typeof LifeGrind.Multiplayer.reconnectIfNeeded === 'function') {
+        LifeGrind.Multiplayer.reconnectIfNeeded();
+      }
+    } catch (e) {
+      // Ignore reconnect errors
+    }
+    try {
+      if (gameState) syncAndRender();
+    } catch (e) {
+      // Ignore render errors
+    }
+  }
+
+  function markBootSucceeded() {
+    global.__lifeGrindBooted = true;
+    try {
+      var rec = document.getElementById('boot-recovery-overlay');
+      if (rec) rec.style.display = 'none';
+    } catch (e) {
+      // Ignore DOM cleanup errors
     }
   }
 
   function init() {
-    var versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = APP_VERSION;
-    ensureLobbyDraft();
-    gameState = LifeGrind.State.createInitialGameState(lobbyDraft);
-    if (LifeGrind.Icons && LifeGrind.Icons.hydrate) {
-      LifeGrind.Icons.hydrate(document);
+    try {
+      var versionEl = document.getElementById('lobby-app-version');
+      if (versionEl) versionEl.textContent = APP_VERSION;
+      ensureLobbyDraft();
+      gameState = LifeGrind.State.createInitialGameState(lobbyDraft);
+      if (LifeGrind.Icons && LifeGrind.Icons.hydrate) {
+        LifeGrind.Icons.hydrate(document);
+      }
+      bindMultiplayer();
+      bindEvents();
+      syncAndRender();
+      openLobby();
+    } catch (bootErr) {
+      if (global.console && global.console.error) {
+        global.console.error('Boot init error:', bootErr);
+      }
     }
-    bindMultiplayer();
-    bindEvents();
-    syncAndRender();
-    openLobby();
+    markBootSucceeded();
     registerServiceWorker();
+
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('pageshow', function (ev) {
+        if (ev && ev.persisted) {
+          recoverOnAppResume();
+        }
+      });
+    }
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+          recoverOnAppResume();
+        }
+      });
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);
