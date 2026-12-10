@@ -2,7 +2,7 @@
   'use strict';
 
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
-  var APP_VERSION = 'v2.1';
+  var APP_VERSION = 'v2.2';
   LifeGrind.APP_VERSION = APP_VERSION;
 
   var gameState = null;

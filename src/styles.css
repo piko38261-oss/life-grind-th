@@ -143,7 +143,8 @@ button {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  min-height: 620px;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   position: relative;
 }
@@ -287,7 +288,9 @@ button {
   width: 100%;
   display: flex;
   flex-direction: column;
-  padding: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
 }
 
 .map-viewport {
@@ -297,31 +300,26 @@ button {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  container-type: size;
   display: flex;
-  align-items: stretch;
-  justify-content: stretch;
+  align-items: center;
+  justify-content: center;
 }
 
+/* PC Mode default: classic comic rounded map frame fitted 100% by exact image aspect ratio (no cropping) */
 .town-board {
   position: relative;
-  width: 100%;
-  height: 100%;
+  width: min(100cqw, calc(100cqh * 2752 / 1536));
+  height: min(100cqh, calc(100cqw * 1536 / 2752));
   max-height: 100%;
   max-width: 100%;
-  border-top: 3px solid var(--ink);
-  border-bottom: 3px solid var(--ink);
-  border-left: none;
-  border-right: none;
-  border-radius: 0;
-  box-shadow: none;
+  border: 3.5px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 0 8px 0 var(--ink);
   background: #1c2938;
   overflow: hidden;
-  touch-action: none;
-  overscroll-behavior: contain;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  cursor: grab;
+  touch-action: auto;
+  cursor: default;
 }
 
 .town-board.is-dragging {
@@ -343,6 +341,12 @@ button {
   will-change: transform;
 }
 
+.town-board[data-cam-mode="pc"] .map-transform-layer {
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+}
+
 .map-transform-layer.is-smooth {
   transition: transform 0.65s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
@@ -351,21 +355,22 @@ button {
   object-fit: fill;
 }
 
-/* Reset view / find character button (bottom-left of map) */
+/* Reset view / zoom buttons: hidden on PC, shown only in Mobile / Touch mode */
 .map-recenter-btn {
+  display: none;
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  left: 6px;
+  bottom: 6px;
   z-index: 46;
-  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px 5px 7px;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 8px 3px 5px;
   border: 2.5px solid var(--ink);
   border-radius: 999px;
   background: #f6eedb;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 700;
   box-shadow: 2px 3px 0 var(--ink);
   touch-action: manipulation;
@@ -377,26 +382,26 @@ button {
 }
 
 .map-zoom-ctrls {
+  display: none;
   position: absolute;
-  left: 10px;
-  bottom: 50px;
+  left: 6px;
+  bottom: 38px;
   z-index: 46;
-  display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .map-zoom-btn {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: 2.5px solid var(--ink);
-  border-radius: 10px;
+  border-radius: 9px;
   background: #f6eedb;
   color: var(--ink);
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 800;
   line-height: 1;
   box-shadow: 2px 3px 0 var(--ink);
@@ -408,48 +413,42 @@ button {
   background: #fff6c9;
 }
 
-.map-zoom-btn:active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 1px 0 var(--ink);
-}
-
-/* Empty letterbox area around the map at fit-to-screen zoom */
-.town-board[data-zoom-fit="1"] {
-  background: #1c2938;
-}
-
+.map-zoom-btn:active,
 .map-recenter-btn:active {
   transform: translate(2px, 2px);
   box-shadow: 0 1px 0 var(--ink);
 }
 
-@media (max-height: 520px) {
-  .map-zoom-ctrls {
-    left: 6px;
-    bottom: 44px;
-    gap: 5px;
+@media (pointer: coarse), (max-width: 1023px), (max-height: 560px) {
+  .map-stage {
+    padding: 2px 4px;
   }
 
-  .map-zoom-btn {
-    width: 32px;
-    height: 32px;
-    font-size: 19px;
+  .town-board {
+    border-width: 2.5px;
+    border-radius: 12px;
+    box-shadow: 0 4px 0 var(--ink);
+    touch-action: none;
+    overscroll-behavior: contain;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    cursor: grab;
+  }
+
+  .map-zoom-ctrls {
+    display: flex;
   }
 
   .map-recenter-btn {
-    left: 6px;
-    bottom: 6px;
-    min-height: 28px;
-    padding: 4px 9px 4px 6px;
-    font-size: 11px;
+    display: inline-flex;
   }
 }
 
 .town-map-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: 50% 56%;
+  object-fit: fill;
   display: block;
   pointer-events: none;
   user-select: none;
@@ -3773,9 +3772,9 @@ button {
   }
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) {
+@media screen and (orientation: landscape) and (max-height: 560px), screen and (pointer: coarse) and (orientation: landscape) {
   :root {
-    --hud-height: 88px;
+    --hud-height: 76px;
   }
 
   .app-shell {
@@ -3788,9 +3787,9 @@ button {
   }
 
   .comic-topbar {
-    padding: 2px 8px;
-    min-height: 30px;
-    gap: 6px;
+    padding: 2px 6px;
+    min-height: 28px;
+    gap: 5px;
     flex-wrap: nowrap;
   }
 
@@ -3843,35 +3842,23 @@ button {
     touch-action: manipulation;
   }
 
-  .map-stage {
-    padding: 0;
-  }
-
-  .town-board {
-    border-top: 2px solid var(--ink);
-    border-bottom: 2px solid var(--ink);
-    border-left: none;
-    border-right: none;
-    border-radius: 0;
-  }
-
   .char-sprite-host .fullbody-char-svg {
-    width: clamp(44px, 5.2vw, 56px);
+    width: clamp(34px, 4.4vw, 48px);
   }
 
   .char-sprite-host .fullbody-char-svg.is-motorbike {
-    width: clamp(54px, 6.4vw, 68px);
+    width: clamp(42px, 5.4vw, 58px);
   }
 
   .char-nametag {
-    font-size: 9px;
+    font-size: 8.5px;
     padding: 0 5px;
     margin-bottom: 2px;
   }
 
   .hotspot-pin {
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
   }
 
   .comic-label {
@@ -4045,7 +4032,7 @@ button {
   }
 
   .backpack-btn {
-    min-width: 34px;
+    min-width: 38px;
     min-height: 34px;
     padding: 2px 4px;
     border-width: 2px;
@@ -4054,12 +4041,17 @@ button {
   }
 
   .backpack-btn .ci svg {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
   }
 
   .backpack-lbl {
-    display: none;
+    display: block;
+    font-size: 7px;
+    font-weight: 900;
+    line-height: 1;
+    margin-top: 1px;
+    white-space: nowrap;
   }
 
   .backpack-badge {
@@ -4388,7 +4380,7 @@ button {
 
 @media screen and (orientation: landscape) and (max-height: 380px) {
   :root {
-    --hud-height: 78px;
+    --hud-height: 70px;
   }
 
   .char-portrait-frame {
@@ -5378,7 +5370,7 @@ button {
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) {
+@media screen and (orientation: landscape) and (max-height: 560px), screen and (pointer: coarse) and (orientation: landscape) {
   .modal-cards-window {
     width: min(96vw, 860px);
     max-height: 94dvh;
@@ -5733,7 +5725,7 @@ button {
   white-space: nowrap;
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) {
+@media screen and (orientation: landscape) and (max-height: 560px), screen and (pointer: coarse) and (orientation: landscape) {
   .topbar-clock-pill {
     padding: 2px 6px;
     gap: 3px;
@@ -6021,7 +6013,7 @@ button {
   transition: width 0.2s linear;
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) {
+@media screen and (orientation: landscape) and (max-height: 560px), screen and (pointer: coarse) and (orientation: landscape) {
   .status-badge-btn {
     padding: 1.5px 6px;
     font-size: 9px;
@@ -6480,7 +6472,7 @@ button {
   transition: width 0.2s linear;
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) {
+@media screen and (orientation: landscape) and (max-height: 560px), screen and (pointer: coarse) and (orientation: landscape) {
   .modal-life-twist-window {
     width: min(490px, 92vw);
   }

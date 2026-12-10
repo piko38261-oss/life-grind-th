@@ -1,13 +1,12 @@
 (function (global) {
   'use strict';
 
-  // Map Camera: Fill-Width Initial View (No Empty Sidebars), Touch Pan, Pinch / Double-Tap / Wheel / Button Zoom,
-  // Drag Threshold (>8px prevents accidental clicks) and Smooth Auto-Center preserving player's zoom
+  // Map Camera: Disabled on PC (full-map 100% view, transform: none).
+  // Enabled on Mobile / Touch (zoom 1.0x-2.2x, pinch-to-zoom, 1-finger pan with boundary clamp & >8px drag guard).
   var LifeGrind = (global.LifeGrind = global.LifeGrind || {});
 
-  var MAP_RATIO = 2752 / 1536;
   var MIN_ZOOM = 1.0;
-  var MAX_ZOOM = 2.0;
+  var MAX_ZOOM = 2.2;
   var DRAG_THRESHOLD_PX = 8;
   var BUTTON_ZOOM_STEP = 1.3;
   var DOUBLE_TAP_ZOOM = 1.65;
@@ -19,8 +18,7 @@
   var inited = false;
   var hasCentered = false;
   var userZoomed = false;
-  // lw/lh = base (1.0x) layer size in px matching cover dimensions so both lw >= W and lh >= H (never leaves dark sidebars)
-  var cam = { tx: 0, ty: 0, z: MIN_ZOOM, lw: 0, lh: 0, W: 0, H: 0, fit: MIN_ZOOM };
+  var cam = { tx: 0, ty: 0, z: MIN_ZOOM, lw: 0, lh: 0, W: 0, H: 0 };
   var focusPt = { x: 50, y: 50 };
   var pointers = {};
   var gesture = null;
@@ -28,12 +26,46 @@
   var suppressTimer = null;
   var lastTap = null;
 
-  function minZoom() {
-    return MIN_ZOOM;
+  function isMobileMode() {
+    if (typeof global === 'undefined') return false;
+    var w = global.innerWidth || (board && board.clientWidth) || 0;
+    var h = global.innerHeight || (board && board.clientHeight) || 0;
+    var isCoarse = Boolean(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
+    return isCoarse || w <= 1023 || h <= 560;
+  }
+
+  function applyDesktopReset() {
+    pointers = {};
+    gesture = null;
+    suppressClick = false;
+    if (suppressTimer) {
+      clearTimeout(suppressTimer);
+      suppressTimer = null;
+    }
+    hasCentered = false;
+    userZoomed = false;
+    cam.z = MIN_ZOOM;
+    cam.tx = 0;
+    cam.ty = 0;
+    if (board) {
+      cam.W = board.clientWidth || 0;
+      cam.H = board.clientHeight || 0;
+      cam.lw = cam.W;
+      cam.lh = cam.H;
+      board.classList.remove('is-dragging');
+      board.setAttribute('data-cam-mode', 'pc');
+      board.removeAttribute('data-zoom-fit');
+    }
+    if (layer) {
+      layer.classList.remove('is-smooth');
+      layer.style.width = '';
+      layer.style.height = '';
+      layer.style.transform = 'none';
+    }
   }
 
   function clampZoom(z) {
-    return Math.max(minZoom(), Math.min(MAX_ZOOM, z));
+    return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
   }
 
   function measure() {
@@ -43,16 +75,15 @@
     if (!W || !H) return false;
     cam.W = W;
     cam.H = H;
-    // Cover-based 1.0x dimensions: on mobile landscape (W/H > 1.79) lw === W (exact Fill Width) and lh > H
-    cam.lw = Math.max(W, H * MAP_RATIO);
-    cam.lh = cam.lw / MAP_RATIO;
-    cam.fit = MIN_ZOOM;
-    layer.style.width = cam.lw.toFixed(2) + 'px';
-    layer.style.height = cam.lh.toFixed(2) + 'px';
+    // In Mobile Mode CSS sizes .town-board to the exact full-map aspect ratio, so 1.0x fits 100% of the town
+    cam.lw = W;
+    cam.lh = H;
+    layer.style.width = W.toFixed(2) + 'px';
+    layer.style.height = H.toFixed(2) + 'px';
+    board.setAttribute('data-cam-mode', 'mobile');
     return true;
   }
 
-  // Strict Boundary Clamp: scaled content is always >= viewport on both axes, so no dark empty borders can ever show
   function clampAxis(t, viewSize, contentSize) {
     if (contentSize <= viewSize) return (viewSize - contentSize) / 2;
     return Math.min(0, Math.max(viewSize - contentSize, t));
@@ -65,8 +96,12 @@
 
   function apply() {
     if (!layer) return;
-    layer.style.transform =
-      'translate3d(' + cam.tx.toFixed(2) + 'px,' + cam.ty.toFixed(2) + 'px,0) scale(' + cam.z.toFixed(4) + ')';
+    if (cam.z <= MIN_ZOOM + 0.001 && Math.abs(cam.tx) < 0.5 && Math.abs(cam.ty) < 0.5) {
+      layer.style.transform = 'translate3d(0px,0px,0) scale(1)';
+    } else {
+      layer.style.transform =
+        'translate3d(' + cam.tx.toFixed(2) + 'px,' + cam.ty.toFixed(2) + 'px,0) scale(' + cam.z.toFixed(4) + ')';
+    }
     if (board) {
       board.setAttribute('data-zoom-fit', cam.z <= MIN_ZOOM + 0.001 ? '1' : '0');
     }
@@ -78,6 +113,10 @@
 
   function ready() {
     if (!inited) init();
+    if (!isMobileMode()) {
+      applyDesktopReset();
+      return false;
+    }
     return measure();
   }
 
@@ -106,16 +145,26 @@
     userZoomed = cam.z > MIN_ZOOM + 0.001;
   }
 
-  // Reset / Initial Overview: 1.0x Fill-Width zoom centered on the active character (clamped cleanly inside edges)
+  // Initial / Reset view: 1.0x showing the whole town inside the mobile frame
   function showOverview(smooth) {
+    if (!ready()) return false;
     cam.z = MIN_ZOOM;
     userZoomed = false;
-    return centerOn(focusPt.x, focusPt.y, smooth);
+    cam.tx = 0;
+    cam.ty = 0;
+    setSmooth(smooth);
+    apply();
+    hasCentered = true;
+    return true;
   }
 
   function relayout() {
-    if (!layer) return;
-    if (!hasCentered) {
+    if (!layer || !board) return;
+    if (!isMobileMode()) {
+      applyDesktopReset();
+      return;
+    }
+    if (!hasCentered || !userZoomed) {
       showOverview(false);
       return;
     }
@@ -124,9 +173,6 @@
     var cxPct = prevW ? ((cam.W / 2 - cam.tx) / (prevW * cam.z)) * 100 : focusPt.x;
     var cyPct = prevH ? ((cam.H / 2 - cam.ty) / (prevH * cam.z)) * 100 : focusPt.y;
     if (!measure()) return;
-    if (!userZoomed) {
-      cam.z = MIN_ZOOM;
-    }
     centerOn(cxPct, cyPct, false);
   }
 
@@ -178,6 +224,7 @@
   }
 
   function onPointerDown(e) {
+    if (!isMobileMode()) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest('.map-cam-ctrl')) return;
     if (!ready()) return;
@@ -192,6 +239,7 @@
   }
 
   function onPointerMove(e) {
+    if (!isMobileMode()) return;
     if (!pointers[e.pointerId] || !gesture) return;
     pointers[e.pointerId] = localPoint(e);
 
@@ -206,7 +254,7 @@
         try {
           board.setPointerCapture(e.pointerId);
         } catch (err) {
-          // Ignore capture errors on older browsers
+          // Ignore capture errors
         }
       }
       if (gesture.moved) {
@@ -234,7 +282,6 @@
     }
   }
 
-  // Double-tap on empty map area toggles between zoomed-in (1.65x) and Fill-Width (1.0x)
   function handleTap(e, pt) {
     var onHotspot = e.target && e.target.closest && e.target.closest('.map-hotspot');
     if (onHotspot) {
@@ -280,13 +327,16 @@
     if (ids.length === 0) {
       gesture = null;
       board.classList.remove('is-dragging');
-      if (wasTap && e.type === 'pointerup') handleTap(e, upPt);
+      if (isMobileMode() && wasTap && e.type === 'pointerup') handleTap(e, upPt);
       if (suppressClick) armClickSuppressRelease();
     }
   }
 
   function onClickCapture(e) {
-    if (!suppressClick) return;
+    if (!suppressClick || !isMobileMode()) {
+      suppressClick = false;
+      return;
+    }
     if (e.target && e.target.closest && e.target.closest('.map-cam-ctrl')) return;
     e.stopPropagation();
     e.preventDefault();
@@ -294,6 +344,7 @@
   }
 
   function onWheel(e) {
+    if (!isMobileMode()) return;
     if (!ready()) return;
     if (e.cancelable) e.preventDefault();
     var pt = localPoint(e);
@@ -310,6 +361,7 @@
     var btn = document.getElementById(id);
     if (!btn) return;
     btn.addEventListener('click', function () {
+      if (!isMobileMode()) return;
       fn();
       if (LifeGrind.Audio && LifeGrind.Audio.playClick) LifeGrind.Audio.playClick();
     });
@@ -332,7 +384,7 @@
     });
     board.addEventListener('click', onClickCapture, true);
     board.addEventListener('dblclick', function (e) {
-      if (e.cancelable) e.preventDefault();
+      if (isMobileMode() && e.cancelable) e.preventDefault();
     });
     board.addEventListener('wheel', onWheel, { passive: false });
     board.addEventListener('dragstart', function (e) {
@@ -365,18 +417,26 @@
     MIN_ZOOM: MIN_ZOOM,
     MAX_ZOOM: MAX_ZOOM,
     DRAG_THRESHOLD_PX: DRAG_THRESHOLD_PX,
+    isMobileMode: isMobileMode,
     init: init,
-    // Smoothly pan to keep focus point centered while preserving the player's current zoom level
     focus: function (xPct, yPct, smooth) {
       focusPt.x = Number(xPct) || 50;
       focusPt.y = Number(yPct) || 50;
-      if (!hasCentered) {
+      if (!isMobileMode()) {
+        applyDesktopReset();
+        return;
+      }
+      if (!hasCentered || cam.z <= MIN_ZOOM + 0.001) {
         showOverview(false);
         return;
       }
       centerOn(focusPt.x, focusPt.y, smooth);
     },
     reset: function () {
+      if (!isMobileMode()) {
+        applyDesktopReset();
+        return;
+      }
       showOverview(true);
     },
     zoomIn: function () {
@@ -388,6 +448,7 @@
     relayout: relayout,
     getState: function () {
       return {
+        mode: isMobileMode() ? 'mobile' : 'pc',
         tx: cam.tx,
         ty: cam.ty,
         zoom: cam.z,
